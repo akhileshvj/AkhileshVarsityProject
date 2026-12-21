@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RailHop</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%224%22 fill=%22%230b6e4f%22/%3E%3Ccircle cx=%225%22 cy=%2211%22 r=%222%22 fill=%22white%22/%3E%3Ccircle cx=%2211%22 cy=%225%22 r=%222%22 fill=%22white%22/%3E%3C/svg%3E">
+<style>
+  :root { --ink:#1c2430; --muted:#5d6b7a; --line:#d9dfe6; --bg:#f5f7f9; --card:#fff; --accent:#0b6e4f; --warn:#a15c00; --train:#1f5fa8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:20px 20px 0; max-width:960px; margin:auto; }
+  h1 { margin:0; font-size:24px; letter-spacing:-.01em; }
+  header p { margin:4px 0 0; color:var(--muted); }
+  main { max-width:960px; margin:auto; padding:16px 20px 40px; }
+  form { display:grid; grid-template-columns: 1fr 1fr 150px 110px; gap:10px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); font-weight:600; position:relative; }
+  input, select, button { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:7px; background:#fff; color:var(--ink); min-width:0; width:100%; }
+  input:focus-visible, button:focus-visible, select:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .row2 { grid-column:1 / -1; display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  .row2 label { flex-direction:row; align-items:center; gap:6px; font-weight:500; color:var(--ink); font-size:14px; }
+  .row2 select { padding:4px 6px; width:auto; }
+  .row2 input[type=checkbox], .row2 button { width:auto; }
+  button.go { margin-left:auto; background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; padding:8px 22px; cursor:pointer; }
+  .swap { align-self:end; cursor:pointer; }
+  ul.suggest { position:absolute; top:100%; left:0; right:0; z-index:5; list-style:none; margin:2px 0 0; padding:4px 0; background:#fff; border:1px solid var(--line); border-radius:7px; box-shadow:0 6px 18px rgba(0,0,0,.08); }
+  ul.suggest li { padding:6px 10px; cursor:pointer; color:var(--ink); font-weight:500; font-size:14px; }
+  ul.suggest li[aria-selected=true], ul.suggest li:hover { background:#eef4f1; }
+  ul.suggest small { color:var(--muted); margin-left:6px; }
+  .status { color:var(--muted); margin:14px 2px; font-size:13px; }
+  .late-banner { background:#fff6e8; border:1px solid #f0d4a8; border-radius:8px; padding:8px 12px; margin:12px 0; display:flex; gap:10px; align-items:center; }
+  .late-banner button { padding:4px 10px; cursor:pointer; }
+  .journey { background:var(--card); border:1px solid var(--line); border-radius:10px; margin:12px 0; display:grid; grid-template-columns: 1fr 300px; overflow:hidden; }
+  .journey.best { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
+  .summary { padding:14px 16px 4px; display:flex; gap:14px; align-items:baseline; flex-wrap:wrap; }
+  .times { font-size:22px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .times sup { font-size:11px; color:var(--warn); margin-left:2px; }
+  .tag { font-size:12px; padding:2px 8px; border-radius:20px; background:#eef1f4; color:var(--muted); font-weight:600; }
+  .tag.fast { background:#e3f2ec; color:var(--accent); }
+  .legs { padding:4px 16px 12px; }
+  .leg { display:grid; grid-template-columns: 54px 14px 1fr; column-gap:10px; }
+  .leg .t { font-variant-numeric:tabular-nums; font-weight:600; text-align:right; }
+  .leg .bar { position:relative; }
+  .leg .bar::before { content:""; position:absolute; left:5px; top:6px; bottom:-6px; width:4px; background:var(--train); border-radius:2px; }
+  .leg .bar.end::before { display:none; }
+  .leg .dot { width:14px; height:14px; border:3px solid var(--train); border-radius:50%; background:#fff; position:relative; top:3px; }
+  .leg .info { padding-bottom:10px; }
+  .leg .info b { font-weight:600; }
+  .leg .train { color:var(--muted); font-size:13px; }
+  .leg .head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .trainbadge { display:inline-flex; align-items:baseline; gap:6px; background:#e8f0fa; color:var(--train); border:1px solid #c6d8ee;
+    border-radius:6px; padding:2px 8px; font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:.02em; }
+  .trainbadge .num { font-variant-numeric:tabular-nums; font-size:14px; }
+  .stopcount { font-size:12px; font-weight:600; }
+  .stopcount.few { color:var(--accent); }
+  .stopcount.many { color:var(--warn); }
+  .leg .train button { width:auto; font-size:12px; padding:1px 8px; margin-left:6px; cursor:pointer; color:var(--warn); border-color:#e8cfa8; background:#fffaf2; }
+  .change { margin:0 0 8px 64px; font-size:13px; color:var(--muted); }
+  .change.tight { color:var(--warn); font-weight:600; }
+  details { font-size:13px; color:var(--muted); }
+  details summary { cursor:pointer; }
+  details ol { margin:4px 0; padding-left:20px; columns:2; }
+  .notes { margin:0 16px 14px; padding:0; list-style:none; }
+  .notes li { font-size:13px; color:var(--warn); padding-left:16px; position:relative; }
+  .notes li::before { content:"!"; position:absolute; left:2px; font-weight:800; }
+  svg.map { width:100%; height:100%; min-height:260px; background:#f0f3f6; border-left:1px solid var(--line); }
+  footer { color:var(--muted); font-size:12px; max-width:960px; margin:auto; padding:0 20px 30px; }
+  @media (max-width: 720px) {
+    form { grid-template-columns: 1fr 1fr; }
+    .journey { grid-template-columns: 1fr; }
+    svg.map { border-left:0; border-top:1px solid var(--line); min-height:220px; }
+    details ol { columns:1; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>RailHop</h1>
+  <p>The quickest way between two Indian Railways stations, even when it means changing trains or heading the wrong way first.</p>
+</header>
+<main>
+  <form id="f" autocomplete="off">
+    <label>From <input id="from" placeholder="Chengannur" required></label>
+    <label>To <input id="to" placeholder="Ernakulam" required></label>
+    <label>Date <input id="day" type="date" required></label>
+    <label>Leaving after <input id="after" type="time" value="09:00" required></label>
+    <div class="row2">
+      <button type="button" class="swap" id="swap" aria-label="Swap from and to">⇅ Swap</button>
+      <label>Time to change trains
+        <select id="change"><option>5</option><option selected>10</option><option>15</option><option>20</option><option>30</option><option>45</option></select> min</label>
+      <label><input type="checkbox" id="nearby" checked> Include stations in the same town</label>
+      <button class="go">Find trains</button>
+    </div>
+  </form>
+  <div id="late"></div>
+  <div class="status" id="status" role="status"></div>
+  <div id="results"></div>
+</main>
+<footer id="foot"></footer>
+<script>
+const $ = id => document.getElementById(id);
+const picked = { from: null, to: null };
+let late = null;
+
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
+function dur(m) { return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`; }
+function dayMark(c) { return c.day ? `<sup>+${c.day}</sup>` : ""; }
+
+function autocomplete(key) {
+  const input = $(key), label = input.parentElement;
+  let list = null, items = [], active = -1, timer;
+  const close = () => { list?.remove(); list = null; active = -1; input.setAttribute("aria-expanded", "false"); };
+  const choose = s => { picked[key] = s; input.value = `${s.name} (${s.code})`; close(); };
+  input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list");
+  input.addEventListener("input", () => {
+    picked[key] = null; clearTimeout(timer);
+    const q = input.value.trim();
+    if (!q) return close();
+    timer = setTimeout(async () => {
+      items = await (await fetch(`/api/stations?q=${encodeURIComponent(q)}`)).json();
+      close();
+      if (!items.length) return;
+      list = document.createElement("ul"); list.className = "suggest"; list.setAttribute("role", "listbox");
+      items.forEach((s, i) => {
+        const li = document.createElement("li"); li.setAttribute("role", "option");
+        li.innerHTML = `${esc(s.name)}<small>${esc(s.code)} · ${s.trains} trains</small>`;
+        li.addEventListener("mousedown", e => { e.preventDefault(); choose(s); });
+        list.appendChild(li);
+      });
+      label.appendChild(list); input.setAttribute("aria-expanded", "true");
+    }, 120);
+  });
+  input.addEventListener("keydown", e => {
+    if (!list) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      active = (active + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+      [...list.children].forEach((li, i) => li.setAttribute("aria-selected", i === active));
+    } else if (e.key === "Enter") { e.preventDefault(); choose(items[Math.max(active, 0)]); }
+    else if (e.key === "Escape") close();
+  });
+  input.addEventListener("focus", () => input.select());
+  input.addEventListener("blur", () => setTimeout(close, 100));
+  return choose;
+}
+const chooseFrom = autocomplete("from"), chooseTo = autocomplete("to");
+
+function map(j) {
+  const W = 300, H = 260, pad = 22;
+  const pts = j.legs.flatMap(l => l.stops);
+  const [x0, x1] = [Math.min(...pts.map(p => p.lon)), Math.max(...pts.map(p => p.lon))];
+  const [y0, y1] = [Math.min(...pts.map(p => p.lat)), Math.max(...pts.map(p => p.lat))];
+  const span = Math.max(x1 - x0, y1 - y0, 0.05);
+  const scale = (Math.min(W, H) - 2 * pad) / span;
+  const X = lon => W / 2 + (lon - (x0 + x1) / 2) * scale;
+  const Y = lat => H / 2 - (lat - (y0 + y1) / 2) * scale;
+  const colours = ["#1f5fa8", "#0b6e4f", "#a15c00", "#7a3fa0", "#b3261e", "#00796b"];
+  let lines = "", dots = "", labels = "";
+  const taken = [];  // label boxes already drawn, to avoid overlaps
+  const fits = b => b.x0 >= 2 && b.x1 <= W - 2 && b.y0 >= 2 && b.y1 <= H - 2 &&
+    !taken.some(t => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0);
+  const label = (p, size, weight, colour) => {
+    const x = X(p.lon), y = Y(p.lat), w = p.name.length * size * 0.56;
+    for (const [dx, anchor] of [[7, "start"], [-7, "end"]]) {
+      for (const dy of [4, -6, 14]) {
+        const bx = anchor === "start" ? x + dx : x + dx - w;
+        const box = { x0: bx, x1: bx + w, y0: y + dy - size, y1: y + dy + 2 };
+        if (fits(box)) {
+          taken.push(box);
+          labels += `<text x="${(x + dx).toFixed(1)}" y="${(y + dy).toFixed(1)}" font-size="${size}" font-weight="${weight}" text-anchor="${anchor}" fill="${colour}" paint-order="stroke" stroke="#f0f3f6" stroke-width="3">${esc(p.name)}</text>`;
+          return;
+        }
+      }
+    }
+  };
+  j.legs.forEach((l, i) => {
+    const c = colours[i % colours.length];
+    lines += `<polyline fill="none" stroke="${c}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" points="${l.stops.map(p => `${X(p.lon).toFixed(1)},${Y(p.lat).toFixed(1)}`).join(" ")}"/>`;
+    l.stops.slice(1, -1).forEach(p => {
+      dots += `<circle cx="${X(p.lon).toFixed(1)}" cy="${Y(p.lat).toFixed(1)}" r="2.6" fill="#fff" stroke="${c}" stroke-width="1.5"><title>${esc(p.name)} ${p.arrive.time}</title></circle>`;
+    });
+  });
+  const ends = [j.legs[0].from, ...j.legs.map(l => l.to)];
+  ends.forEach(p => {
+    dots += `<circle cx="${X(p.lon).toFixed(1)}" cy="${Y(p.lat).toFixed(1)}" r="5" fill="#fff" stroke="#1c2430" stroke-width="2.2"/>`;
+    const x = X(p.lon), y = Y(p.lat);
+    taken.push({ x0: x - 6, x1: x + 6, y0: y - 6, y1: y + 6 });
+  });
+  ends.forEach(p => label(p, 12, 700, "#1c2430"));
+  j.legs.forEach(l => l.stops.slice(1, -1).forEach(p => label(p, 10, 400, "#5d6b7a")));
+  return `<svg class="map" viewBox="0 0 ${W} ${H}" role="img" aria-label="Route with ${pts.length} stations">${lines}${dots}${labels}</svg>`;
+}
+
+function card(j, n) {
+  let legs = "";
+  j.legs.forEach((l, i) => {
+    if (i) legs += `<div class="change ${l.change < 20 ? "tight" : ""}">Change at ${esc(l.from.name)} · ${l.change} min</div>`;
+    const between = l.stops.slice(1, -1);
+    const mins = l.arrive.minute - l.depart.minute;
+    const perHour = between.length / Math.max(mins / 60, 0.25);
+    const pace = perHour <= 2 ? "few" : perHour >= 5 ? "many" : "";
+    const paceText = pace === "few" ? " · fast, few stops" : pace === "many" ? " · stops often, slower" : "";
+    const lateBtn = `<button type="button" data-late="${esc(l.number)}|${l.started}|${esc(l.name)}">Running late?</button>`;
+    legs += `
+      <div class="leg"><div class="t">${l.depart.time}${dayMark(l.depart)}</div><div class="bar"><div class="dot"></div></div>
+        <div class="info">
+          <div class="head"><b>${esc(l.from.name)}</b>
+            <span class="trainbadge"><span class="num">${esc(l.number)}</span>${esc(l.name)}</span></div>
+          <div class="train">
+            <span class="stopcount ${pace}">${between.length ? `${between.length} stop${between.length > 1 ? "s" : ""} on the way` : "non-stop"}${paceText}</span>
+            ${l.late ? ` · running ${l.late} min late` : ""}${lateBtn}</div>
+          ${between.length ? `<details><summary>Show stops</summary><ol>${between.map(s => `<li>${esc(s.name)} ${s.arrive.time}</li>`).join("")}</ol></details>` : ""}
+        </div></div>
+      <div class="leg"><div class="t">${l.arrive.time}${dayMark(l.arrive)}</div><div class="bar end"><div class="dot"></div></div>
+        <div class="info"><b>${esc(l.to.name)}</b></div></div>`;
+  });
+  return `<article class="journey ${j.fastest ? "best" : ""}">
+    <div>
+      <div class="summary"><span class="times">${j.depart.time}${dayMark(j.depart)} → ${j.arrive.time}${dayMark(j.arrive)}</span>
+        <span class="tag ${j.fastest ? "fast" : ""}">${dur(j.minutes)}${j.fastest ? " · quickest" : ""}</span>
+        ${n === 0 ? `<span class="tag fast">arrives first</span>` : ""}
+        <span class="tag">${j.changes ? `${j.changes} change${j.changes > 1 ? "s" : ""}` : "direct"}</span></div>
+      <div class="legs">${legs}</div>
+      ${j.notes.length ? `<ul class="notes">${j.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+    </div>
+    ${map(j)}
+  </article>`;
+}
+
+async function search(e) {
+  e?.preventDefault();
+  if (!picked.from || !picked.to) { $("status").textContent = "Pick both stations from the suggestions."; return; }
+  const p = new URLSearchParams({ origin: picked.from.code, target: picked.to.code, day: $("day").value, after: $("after").value,
+                                  change: $("change").value, nearby: $("nearby").checked });
+  if (late) { p.set("late_train", late.number); p.set("late_started", late.started); p.set("late_minutes", late.minutes); }
+  history.replaceState(null, "", "#" + p);
+  $("status").textContent = "Searching…";
+  const r = await fetch("/api/journeys?" + p);
+  const data = await r.json();
+  if (!r.ok) { $("status").textContent = data.detail || "Something went wrong."; $("results").innerHTML = ""; return; }
+  $("status").textContent = data.journeys.length
+    ? `${data.journeys.length} options · searched ${data.searched.scanned.toLocaleString()} of ${data.searched.connections.toLocaleString()} train movements in ${data.searched.ms} ms`
+    : "No journey found within a day of that time.";
+  $("results").innerHTML = data.journeys.map((j, n) => card(j, n)).join("");
+}
+
+$("results").addEventListener("click", e => {
+  const b = e.target.closest("button[data-late]");
+  if (!b) return;
+  const [number, started, name] = b.dataset.late.split("|");
+  const minutes = parseInt(prompt(`How many minutes late is ${number} ${name}?`, "30"), 10);
+  if (!(minutes > 0)) return;
+  late = { number, started, minutes, name };
+  $("late").innerHTML = `<div class="late-banner">Planning with ${esc(number)} ${esc(name)} running ${minutes} min late. <button type="button" id="clear">Clear</button></div>`;
+  $("clear").onclick = () => { late = null; $("late").innerHTML = ""; search(); };
+  search();
+});
+$("swap").onclick = () => {
+  [picked.from, picked.to] = [picked.to, picked.from];
+  [$("from").value, $("to").value] = [$("to").value, $("from").value];
+};
+$("f").addEventListener("submit", search);
+
+(async () => {
+  const tomorrow = new Date(Date.now() + 864e5);
+  $("day").value = tomorrow.toISOString().slice(0, 10);
+  const m = await (await fetch("/api/meta")).json();
+  $("foot").textContent = `${m.trains.toLocaleString()} trains and ${m.stations.toLocaleString()} stations. Timetable ${m.version.slice(0, 10)}, from an unofficial open dataset; check times with Indian Railways before you travel.`;
+  const h = new URLSearchParams(location.hash.slice(1));
+  const load = async (code, choose) => { const s = (await (await fetch(`/api/stations?q=${code}`)).json()).find(x => x.code === code); if (s) choose(s); };
+  await Promise.all([load(h.get("origin") || "CNGR", chooseFrom), load(h.get("target") || "ERS", chooseTo)]);
+  for (const k of ["day", "after", "change"]) if (h.get(k)) $(k).value = h.get(k);
+  if (h.get("nearby")) $("nearby").checked = h.get("nearby") === "true";
+  if (location.hash) search();
+})();
+</script>
+</body>
+</html>

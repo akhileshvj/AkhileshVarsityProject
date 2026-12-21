@@ -1,55 +1,60 @@
-# AkhileshVarsityProject
+# RailHop
 
-FastAPI service for AuraMatch AI.
+Finds the quickest way between two Indian Railways stations, including journeys that change
+trains, or that first go the wrong way to catch a faster train.
 
-## Run locally
+Example: from Chengannur to Ernakulam after 11:30, the direct MEMU at 12:17 arrives at 14:50.
+RailHop also finds the 11:48 MEMU south to Kayamkulam and the 12:47 express up the Alappuzha
+line, which arrives at 14:10, 40 minutes sooner.
 
-```bash
-python -m pip install -r requirements.txt
-uvicorn app.main:app --reload
+## Run it
+
+```sh
+uv sync
+uv run python scripts/fetch_data.py      # downloads the timetable, about 4 MB
+uv run uvicorn railhop.app:app --port 8765
 ```
 
-The API is available at `http://localhost:8000`, with health checks at
-`/api/v1/health` and `/api/v1/health/deep`.
+Open http://localhost:8765. Tests: `uv run pytest`. Benchmark: `uv run python scripts/benchmark.py`.
 
-## Run with Docker
+## How it works
 
-```bash
-docker compose -f docker/docker-compose.yml up --build
-```
+| File | What it does |
+| --- | --- |
+| `railhop/gtfs.py` | Reads the GTFS timetable. Leaves out freight, parcel and test trains. |
+| `railhop/timetable.py` | Expands trips into a time-sorted array of *connections* (one train moving between two consecutive stops) for a travel date. It includes trains that started up to several days earlier and are still running, and checks each train's running days. |
+| `railhop/search.py` | Connection Scan Algorithm. One pass over the connections finds, for every number of trains, the earliest arrival. It respects a minimum time to change trains and returns only journeys that beat every journey with fewer changes. |
+| `railhop/baseline.py` | Two independent, slower searches (Dijkstra with a heap, and connection scan with one pass per round), used for checks and the benchmark. |
+| `railhop/stations.py` | Station autocomplete with a prefix trie that keeps the busiest stations at each node, and grouping of nearby stations in the same town (Ernakulam Jn and Ernakulam Town). |
+| `railhop/planner.py` | Runs the search several times to offer a choice of departures, drops dominated journeys, and writes notes (backtracking, tight changes, arriving at a neighbouring station). It can also plan around a train that is running late. |
+| `railhop/app.py` | FastAPI: `/api/stations`, `/api/journeys`, `/api/meta`, plus the web page. |
+| `web/index.html` | One-file front end, with no build step and no outside requests. |
 
-## Test
+## Benchmark
 
-```bash
-pytest
-```
+All-India timetable, 570,025 connections for one day, 316 journeys (300 random pairs plus
+Chengannur to Ernakulam every hour), Apple Silicon laptop, Python 3.14:
 
-# AuraMatch AI
+| Method | Median | p95 | Connections examined |
+| --- | ---: | ---: | ---: |
+| Dijkstra over stations | 179 ms | 305 ms | – |
+| Connection scan, one pass per round | 267 ms | 378 ms | 1,834,270 |
+| Connection scan, single pass with pruning | 75 ms | 207 ms | 97,076 |
 
-AuraMatch AI is an Autonomous Agentic Persona Negotiation and Matchmaking Platform that replaces manual profile swiping with automated, agent-driven matchmaking[cite: 1, 2].
+All three give the same earliest arrival on all 316 journeys.
 
-Instead of browsing photos and bios, a user delegates the initial dating and vetting process to a personal AI agent that discovers what they want, finds prospective candidates, and negotiates compatibility with other users' AI agents behind the scenes[cite: 1, 2].
+## Data
 
----
+The timetable is the unofficial **Indian Railways GTFS feed** by P. Radha Krishna
+(https://github.com/Neo2308/indianrailways-gtfs), copied by the Mobility Database as
+`mdb-2867` (https://mobilitydatabase.org/feeds/gtfs/mdb-2867). The version used is
+2026-05-30 (SHA-256 `466811f9…de04c`): 8,565 stations and 10,067 passenger trains,
+with running days. The data is not committed to this repository.
 
-## End-to-End User Experience & Flow
+**Licence:** the feed states no licence. Using it for study and research is fine, and it is
+cited above. The data is downloaded from the public mirror, not redistributed here. Before any
+public or commercial launch, ask the author or switch to a licensed source. Station data from
+datameet/railways is CC0 but has no current timetable.
 
-### 1. Conversational Onboarding (Persona Discovery)
-* A user interacts with an onboarding AI agent via a conversational chat interface[cite: 1, 2].
-* The AI iteratively extracts lifestyle traits, deep core values, and non-negotiables (e.g., location, relocation plans, smoking, kids, communication styles) into a structured JSON profile[cite: 1, 2].
-* This profile is converted into a high-dimensional vector embedding stored in PostgreSQL via pgvector[cite: 1, 2].
-
-### 2. Automated Candidate Filtering
-* When looking for matches, the system performs a vector similarity search using an HNSW index to quickly filter through thousands of profiles down to the most semantically relevant candidate pool in roughly 12 ms[cite: 1, 2].
-
-### 3. Background Agent-to-Agent (A2A) Negotiation
-* Instead of serving candidate cards immediately to the user, the platform spins up background sandboxes where the user's AI agent meets the prospective matches' AI agents[cite: 1, 2].
-* Over multiple conversational turns, the two agents exchange typed data payloads (`DealbreakerCheck`, `Offer`, `Evaluation`)[cite: 1, 2].
-* They test non-negotiables, propose compromises, evaluate core value alignment, and verify dealbreakers off the main thread using Redis task queues[cite: 1, 2].
-
-### 4. The Final Match Presentation (Explainable Match Synthesis)
-* The user opens their dashboard and receives a curated list of top compatible candidates[cite: 1, 2].
-* Each match is paired with:
-  * A **Compatibility Index (0–100%)**[cite: 1, 2].
-  * An **AI-Generated Summary** explaining why they match, where their values align, and what potential trade-offs were negotiated by their agents[cite: 1, 2].
-  * An inspection view of the multi-turn agent dialogue transcript[cite: 1, 2].
+Limitations: the timetable is a snapshot, so times can be out of date; there are no fares
+or seat availability; and the time to change trains is the same at every station.
