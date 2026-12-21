@@ -1,52 +1,27 @@
-"""Reads a GTFS timetable zip into compact Python structures."""
+"""Repository layer: reads a GTFS timetable zip into the model objects.
+
+This is the only module that knows the data comes from a GTFS zip file. If the timetable
+moved into PostgreSQL later, only this repository would change; the services and
+controllers would not notice (that separation is the point of the repository pattern).
+
+
+GTFS (General Transit Feed Specification) is the standard format Google Maps and most
+journey planners use: a zip of CSV files (stops, trips, stop_times, calendar...).
+Using a standard format means RailHop could load another country's railway without changes.
+"""
 import csv
 import io
 import zipfile
-from dataclasses import dataclass, field
 from datetime import date
+
+from ..models.timetable import Feed, Service, Station, Trip
 
 # Freight, parcel and test services appear in the feed but carry no passengers.
 NOT_FOR_PASSENGERS = ("CARGO", "PARCEL", "GOODS", "TEST ", "TEST FOR", "MILK", "AUTOMOBILE")
 
 
-@dataclass
-class Station:
-    code: str
-    name: str
-    lat: float
-    lon: float
-    trains: int = 0  # how many trains stop here, used to rank search results
-
-
-@dataclass
-class Service:
-    weekdays: tuple[bool, ...]  # Monday first
-    start: date
-    end: date
-
-    def runs_on(self, day: date) -> bool:
-        return self.start <= day <= self.end and self.weekdays[day.weekday()]
-
-
-@dataclass
-class Trip:
-    number: str
-    name: str
-    service: Service
-    # (station index, arrival minute, departure minute), minutes counted from midnight
-    # of the day the train leaves its first station. They can exceed 1440.
-    stops: list[tuple[int, int, int]] = field(default_factory=list)
-
-
-@dataclass
-class Feed:
-    stations: list[Station]
-    trips: list[Trip]
-    version: str
-    valid_from: str
-    valid_to: str
-
-
+# GTFS writes times after midnight as 24:20, 49:05 and so on (hours since the train's
+# first day began), so we keep plain minutes and never wrap them at 1440.
 def _minutes(text: str) -> int:
     h, m, _s = text.split(":")
     return int(h) * 60 + int(m)
@@ -67,6 +42,8 @@ def load(path: str) -> Feed:
             return csv.DictReader(io.TextIOWrapper(z.open(name), encoding="utf-8-sig"))
 
         info = next(rows("feed_info.txt"), {})
+        # Station codes like "CNGR" become small integers (0, 1, 2...). The search then uses
+        # ints everywhere, which is faster and lighter than comparing strings.
         stations: list[Station] = []
         index: dict[str, int] = {}
         for r in rows("stops.txt"):

@@ -16,9 +16,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from railhop import gtfs, timetable  # noqa: E402
-from railhop.baseline import departures_by_station, earliest_arrival, search_by_rounds  # noqa: E402
-from railhop.search import INF, Stats, search  # noqa: E402
+from railhop.algorithms.baseline import departures_by_station, earliest_arrival, search_by_rounds  # noqa: E402
+from railhop.algorithms.csa import search  # noqa: E402
+from railhop.models import connections as timetable  # noqa: E402
+from railhop.models.journey import INF, Stats  # noqa: E402
+from railhop.repositories import gtfs_repository as gtfs  # noqa: E402
 
 DAY = date(2026, 12, 22)
 QUERIES = 300

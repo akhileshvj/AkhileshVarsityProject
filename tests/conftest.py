@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from railhop import gtfs
-from railhop.planner import Planner
+from railhop.repositories import gtfs_repository
+from railhop.services.planner_service import PlannerService
 
 REAL = Path(__file__).parent.parent / "data" / "gtfs.zip"
 
@@ -50,12 +50,12 @@ def write_feed(path: Path, trains=TRAINS) -> Path:
 
 
 @pytest.fixture
-def small(tmp_path) -> Planner:
-    return Planner(gtfs.load(str(write_feed(tmp_path / "small.zip"))))
+def small(tmp_path) -> PlannerService:
+    return PlannerService(gtfs_repository.load(str(write_feed(tmp_path / "small.zip"))))
 
 
 @pytest.fixture(scope="session")
-def real() -> Planner:
+def real() -> PlannerService:
     if not REAL.exists():
         pytest.skip("Real timetable not downloaded. Run scripts/fetch_data.py")
-    return Planner(gtfs.load(str(REAL)))
+    return PlannerService(gtfs_repository.load(str(REAL)))

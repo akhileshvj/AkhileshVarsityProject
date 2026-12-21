@@ -1,9 +1,18 @@
-"""Turns trips into a time-sorted list of connections for one travel date."""
+"""Model layer: a day's timetable as a time-sorted list of connections, and how to build it.
+
+A "connection" is the smallest piece of a journey: one train going from one stop to the next.
+Example: 16346 leaves Kayamkulam 11:08, reaches Alappuzha 11:40. One day in India has
+about 570,000 of them.
+
+The whole trick of CSA is that this list is sorted by departure time. We pay
+O(n log n) to sort once per date, then every search is a cheap linear scan.
+The planner caches the result per date, so the sort cost is shared by many searches.
+"""
 from bisect import bisect_left
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from .gtfs import Feed
+from .timetable import Feed
 
 DAY = 1440
 WINDOW_DAYS = 4  # searches can find journeys lasting up to four days
@@ -14,6 +23,10 @@ class Connections:
     """One train moving between two consecutive stops, in parallel lists sorted by departure.
 
     Times are minutes from midnight at the start of the travel date.
+
+    Design note: this is a "struct of arrays" (dep[i], arr[i], frm[i]... all describe
+    connection i) rather than a list of objects. It uses far less memory than 570k Python
+    objects and makes the scan loop faster because it only touches the fields it needs.
     """
     day: date
     dep: list[int]
@@ -25,6 +38,8 @@ class Connections:
     runs: list[tuple[int, date, int]]  # (trip index, date it starts, delay in minutes)
 
     def first_after(self, minute: int) -> int:
+        # Binary search, O(log n): jump straight to the first train leaving after `minute`
+        # instead of scanning from midnight.
         return bisect_left(self.dep, minute)
 
 
@@ -42,6 +57,10 @@ def build(feed: Feed, day: date, delays: dict[tuple[int, date], int] | None = No
     for t, trip in enumerate(feed.trips):
         first = trip.stops[0][2]
         last = trip.stops[-1][1]
+        # The tricky bit about Indian trains: a long-distance train can run for 2-3 days.
+        # The Kanyakumari-bound train passing Chengannur today may have left Delhi two days
+        # ago, so we check every start date whose journey overlaps our window, and each one
+        # only if the train actually runs on that weekday.
         for offset in range(-(last // DAY) - 1, WINDOW_DAYS):
             start = day + timedelta(days=offset)
             shift = offset * DAY

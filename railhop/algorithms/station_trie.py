@@ -1,8 +1,7 @@
-"""Station lookup: autocomplete by name or code, and nearby stations."""
-import math
+"""Station autocomplete: a prefix trie over station names and codes."""
 import re
 
-from .gtfs import Station
+from ..models.timetable import Station
 
 
 class _Node:
@@ -18,6 +17,12 @@ class StationIndex:
 
     Each node keeps the busiest stations below it, so a lookup costs the length of the
     query, not the number of stations.
+
+    Why a trie? Autocomplete is a prefix search and runs on every key press. A plain scan of
+    8,500 names would work, but the trie makes it O(length of query), and storing a small
+    top-k list at each node (a space-for-time trade-off) means we never have to walk the
+    subtree to rank results. Inserting busiest stations first keeps each list sorted for free.
+    Indexing every word means "town" finds "Ernakulam Town", not just names starting with it.
     """
     KEEP = 12
 
@@ -51,17 +56,3 @@ class StationIndex:
         hits = [s for s in node.top if all(any(w.startswith(r) for w in self._words(self.stations[s].name)) for r in rest)]
         exact = [s for s in hits if self.stations[s].code.lower() == query.strip().lower()]
         return (exact + [s for s in hits if s not in exact])[:limit]
-
-
-def distance_km(a: Station, b: Station) -> float:
-    lat1, lon1, lat2, lon2 = map(math.radians, (a.lat, a.lon, b.lat, b.lon))
-    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
-    return 6371 * 2 * math.asin(math.sqrt(h))
-
-
-def same_city(stations: list[Station], s: int, within_km: float = 6) -> list[int]:
-    """Stations that share the first word of the name and are close by, such as
-    Ernakulam Jn and Ernakulam Town."""
-    first = stations[s].name.split()[0].lower()
-    return [o for o, st in enumerate(stations)
-            if o == s or (st.name.split()[0].lower() == first and st.trains and distance_km(stations[s], st) <= within_km)]

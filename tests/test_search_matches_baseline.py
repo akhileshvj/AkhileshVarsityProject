@@ -2,8 +2,9 @@
 import random
 from datetime import date
 
-from railhop.baseline import departures_by_station, earliest_arrival, search_by_rounds
-from railhop.search import INF, search
+from railhop.algorithms.baseline import departures_by_station, earliest_arrival, search_by_rounds
+from railhop.algorithms.csa import search
+from railhop.models.journey import INF
 
 DAY = date(2026, 12, 22)
 

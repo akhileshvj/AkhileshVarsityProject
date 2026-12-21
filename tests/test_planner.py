@@ -1,13 +1,23 @@
 from datetime import date
 
-from railhop.planner import Query
+from railhop.services.planner_service import JourneyQuery
+from railhop.views.journey_view import plan_to_dict
+from railhop.views.station_view import station_to_dict
 
 MONDAY, SUNDAY = date(2026, 12, 21), date(2026, 12, 27)
 
 
 def plan(p, frm, to, day=MONDAY, after="08:30", **kw):
     h, m = map(int, after.split(":"))
-    return p.plan(Query(p.by_code[frm], p.by_code[to], day, h * 60 + m, **kw))["journeys"]
+    return show(p, JourneyQuery(p.by_code[frm], p.by_code[to], day, h * 60 + m, **kw))
+
+
+def show(p, query):
+    return plan_to_dict(p.feed, p.by_code, p.plan(query))["journeys"]
+
+
+def stations(p, text):
+    return [station_to_dict(p.feed, s) for s in p.find_stations(text)]
 
 
 def route(j):
@@ -55,12 +65,12 @@ def test_train_that_started_yesterday_can_be_caught_after_midnight(small):
 
 def test_a_late_train_can_make_you_miss_a_connection(small):
     h, m = 8, 30
-    late = small.plan(Query(small.by_code["C"], small.by_code["E"], MONDAY, h * 60 + m, nearby=False, late=("102", "2026-12-21", 20)))["journeys"]
+    late = show(small, JourneyQuery(small.by_code["C"], small.by_code["E"], MONDAY, h * 60 + m, nearby=False, late=("102", "2026-12-21", 20)))
     assert route(late[0]) == ["101"], "arriving at 09:45 misses the 09:42 express"
 
 
 def test_station_search(small, real):
-    assert {s["code"] for s in small.stations("ernak")} == {"E", "N"}
-    assert real.stations("cngr")[0]["name"] == "Chengannur"
-    assert {"ERS", "ERN"} <= {s["code"] for s in real.stations("ernakulam")}
-    assert real.stations("new del")[0]["code"] == "NDLS"
+    assert {s["code"] for s in stations(small, "ernak")} == {"E", "N"}
+    assert stations(real, "cngr")[0]["name"] == "Chengannur"
+    assert {"ERS", "ERN"} <= {s["code"] for s in stations(real, "ernakulam")}
+    assert stations(real, "new del")[0]["code"] == "NDLS"

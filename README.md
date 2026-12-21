@@ -12,23 +12,44 @@ line, which arrives at 14:10, 40 minutes sooner.
 ```sh
 uv sync
 uv run python scripts/fetch_data.py      # downloads the timetable, about 4 MB
-uv run uvicorn railhop.app:app --port 8765
+uv run uvicorn railhop.main:app --port 8765
 ```
 
 Open http://localhost:8765. Tests: `uv run pytest`. Benchmark: `uv run python scripts/benchmark.py`.
 
 ## How it works
 
-| File | What it does |
+The code follows an MVC layout, with a service layer and a repository between the
+controllers and the data:
+
+```
+railhop/
+  main.py                  creates the FastAPI app and plugs in the controllers
+  config.py                settings from environment variables
+  dependencies.py          dependency injection: one shared PlannerService
+  controllers/             C: HTTP routes (journeys, stations, meta, page)
+  views/                   V: model objects -> JSON  (web/index.html renders it)
+  services/                business logic: run searches, choose and rank options
+  algorithms/              the DSA: connection scan, Dijkstra baseline, trie, geometry
+  models/                  M: Station, Trip, Connections, Journey
+  repositories/            loads the timetable from the GTFS file
+web/index.html             the page: autocomplete, journey cards, route map
+tests/                     algorithm, service and API tests
+scripts/                   fetch_data.py, benchmark.py
+```
+
+A request flows: controller -> service -> algorithms over models -> view -> JSON -> page.
+
+| Module | What it does |
 | --- | --- |
-| `railhop/gtfs.py` | Reads the GTFS timetable. Leaves out freight, parcel and test trains. |
-| `railhop/timetable.py` | Expands trips into a time-sorted array of *connections* (one train moving between two consecutive stops) for a travel date. It includes trains that started up to several days earlier and are still running, and checks each train's running days. |
-| `railhop/search.py` | Connection Scan Algorithm. One pass over the connections finds, for every number of trains, the earliest arrival. It respects a minimum time to change trains and returns only journeys that beat every journey with fewer changes. |
-| `railhop/baseline.py` | Two independent, slower searches (Dijkstra with a heap, and connection scan with one pass per round), used for checks and the benchmark. |
-| `railhop/stations.py` | Station autocomplete with a prefix trie that keeps the busiest stations at each node, and grouping of nearby stations in the same town (Ernakulam Jn and Ernakulam Town). |
-| `railhop/planner.py` | Runs the search several times to offer a choice of departures, drops dominated journeys, and writes notes (backtracking, tight changes, arriving at a neighbouring station). It can also plan around a train that is running late. |
-| `railhop/app.py` | FastAPI: `/api/stations`, `/api/journeys`, `/api/meta`, plus the web page. |
-| `web/index.html` | One-file front end, with no build step and no outside requests. |
+| `repositories/gtfs_repository.py` | Reads the GTFS timetable. Leaves out freight, parcel and test trains. |
+| `models/connections.py` | Expands trips into a time-sorted array of *connections* (one train moving between two consecutive stops) for a travel date. It includes trains that started up to several days earlier and are still running, and checks each train's running days. |
+| `algorithms/csa.py` | Connection Scan Algorithm. One pass over the connections finds, for every number of trains, the earliest arrival. It respects a minimum time to change trains and returns only journeys that beat every journey with fewer changes. |
+| `algorithms/baseline.py` | Two independent, slower searches (Dijkstra with a heap, and connection scan with one pass per round), used for checks and the benchmark. |
+| `algorithms/station_trie.py`, `algorithms/geo.py` | Station autocomplete with a prefix trie that keeps the busiest stations at each node; distances and grouping of stations in the same town (Ernakulam Jn and Ernakulam Town). |
+| `services/planner_service.py` | Runs the search several times to offer a choice of departures, drops dominated journeys, caches each day's connections, and can plan around a train that is running late. |
+| `views/journey_view.py` | Turns journeys into JSON and writes the notes (backtracking, tight changes, arriving at a neighbouring station). |
+| `controllers/*.py` | `/api/journeys`, `/api/stations`, `/api/meta` and the page. |
 
 ## Benchmark
 

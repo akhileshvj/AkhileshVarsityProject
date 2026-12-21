@@ -1,17 +1,29 @@
 """A slower, independent way to find the earliest arrival: Dijkstra over stations.
 
-Used to check the main search, and as the "before" in the benchmark.
+This was my first working version, and I kept it for two reasons:
+  1. Correctness: the tests check that the fast CSA search gives exactly the same answer.
+  2. Benchmark: it is the "before" in scripts/benchmark.py.
+
+It is "time-dependent" Dijkstra: an edge's cost depends on when you arrive at the station,
+because you have to wait for the next train. Arrival time works as the distance label since
+it never goes down along a path (you cannot arrive before you leave), so Dijkstra's greedy
+choice still holds.
 """
 import heapq
 from bisect import bisect_left
 
-from .search import INF, Journey, Stats, _Round, _rebuild
-from .timetable import Connections
+from ..models.connections import Connections
+from ..models.journey import INF, Journey, Stats
+from .csa import _Round, _rebuild
 
 
 
 def departures_by_station(c: Connections) -> tuple[dict[int, list[int]], list[int]]:
-    """Departures from each station in time order, and the next connection on the same train."""
+    """Departures from each station in time order, and the next connection on the same train.
+
+    This is an adjacency list for the graph. `following` works like a linked list along each
+    train, so from any boarding point we can ride the train stop by stop.
+    """
     by_station: dict[int, list[int]] = {}
     for i, u in enumerate(c.frm):
         by_station.setdefault(u, []).append(i)
@@ -30,6 +42,8 @@ def earliest_arrival(c: Connections, origins: dict[int, int], targets: set[int],
                      index: tuple[dict[int, list[int]], list[int]] | None = None) -> int:
     by_station, following = index or departures_by_station(c)
     best: dict[int, int] = {}
+    # Min-heap keyed on arrival time. heapq has no decrease-key, so we use "lazy deletion":
+    # push duplicates and skip stale entries when they pop (the `t > best` check below).
     heap = [(t, u, True) for u, t in origins.items()]
     heapq.heapify(heap)
     while heap:
@@ -40,6 +54,7 @@ def earliest_arrival(c: Connections, origins: dict[int, int], targets: set[int],
             continue
         ready = t if at_start else t + change
         leaving = by_station.get(u, [])
+        # Departures are sorted, so binary search finds the first catchable train in O(log d).
         first = bisect_left(leaving, ready, key=lambda i: c.dep[i])
         for i in leaving[first:]:
             j = i
@@ -52,6 +67,9 @@ def earliest_arrival(c: Connections, origins: dict[int, int], targets: set[int],
     return INF
 
 
+# The simpler CSA variant: one full scan per number of trains (round 1 = direct trains,
+# round 2 = one change, ...). It is like Bellman-Ford's "k iterations = paths of k edges".
+# Easy to reason about, but it scans the whole day K times, so it is the slowest of the three.
 def search_by_rounds(c: Connections, origins: dict[int, int], targets: set[int], change: int,
            max_trains: int = 4, stats: Stats | None = None, prune: bool = True) -> list[Journey]:
     """Journeys that each arrive earlier than every journey using fewer trains.
