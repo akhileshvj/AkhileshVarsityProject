@@ -1,0 +1,23 @@
+# Local development services. On AWS these become RDS (PostgreSQL) and, later, ElastiCache.
+# The password here is for a throwaway database on your own laptop only; real deployments
+# read RAILHOP_DATABASE_URL from the environment and never from this file.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: railhop
+      POSTGRES_PASSWORD: railhop
+      POSTGRES_DB: railhop
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # creates a second, empty database for the automated tests
+      - ./docker/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U railhop"]
+      interval: 2s
+      retries: 20
+
+volumes:
+  pgdata:

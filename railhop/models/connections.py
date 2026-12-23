@@ -1,8 +1,8 @@
 """Model layer: a day's timetable as a time-sorted list of connections, and how to build it.
 
 A "connection" is the smallest piece of a journey: one train going from one stop to the next.
-Example: 16346 leaves Kayamkulam 11:08, reaches Alappuzha 11:40. One day in India has
-about 570,000 of them.
+Example: 16346 leaves Kayamkulam 11:08, reaches Alappuzha 11:52. One day in India has
+about 142,000 of them; a search looks across 4 days (to allow long journeys), about 570,000.
 
 The whole trick of CSA is that this list is sorted by departure time. We pay
 O(n log n) to sort once per date, then every search is a cheap linear scan.

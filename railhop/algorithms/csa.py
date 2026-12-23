@@ -20,7 +20,7 @@ Two extensions on top of the textbook version:
     stop scanning once nothing departing later can beat what we already found.
 
 Complexity: O(n * K) in the worst case for n connections and K trains, but pruning
-means we usually touch only ~100k of the ~570k connections for a day.
+means we usually touch only ~100k of the ~570k connections in the 4-day search window.
 """
 from dataclasses import dataclass, field
 

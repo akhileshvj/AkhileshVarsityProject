@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RailHop: how it works</title>
+<style>
+  :root { --ink:#1c2430; --muted:#5d6b7a; --line:#d9dfe6; --bg:#f5f7f9; --card:#fff; --accent:#0b6e4f; --blue:#1f5fa8; --warn:#a15c00; --soft:#eef2f6; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  nav { position:sticky; top:0; z-index:2; background:rgba(245,247,249,.95); border-bottom:1px solid var(--line); backdrop-filter:blur(6px); }
+  nav div { max-width:1040px; margin:auto; padding:10px 24px; display:flex; gap:18px; flex-wrap:wrap; font-size:14px; }
+  nav a { color:var(--muted); text-decoration:none; font-weight:600; }
+  nav a:hover { color:var(--accent); }
+  main { max-width:1040px; margin:auto; padding:8px 24px 60px; }
+  h1 { font-size:34px; margin:28px 0 4px; letter-spacing:-.02em; }
+  .lede { color:var(--muted); font-size:18px; margin:0 0 8px; max-width:760px; }
+  h2 { font-size:25px; margin:52px 0 6px; padding-top:8px; letter-spacing:-.01em; }
+  h2 .n { color:var(--accent); margin-right:8px; }
+  h3 { font-size:18px; margin:28px 0 6px; }
+  p { max-width:800px; }
+  code { font:13.5px/1.4 ui-monospace, "SF Mono", Menlo, monospace; background:var(--soft); padding:1px 5px; border-radius:4px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin:16px 0; }
+  .fig { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin:18px 0; }
+  .fig svg { width:100%; height:auto; display:block; }
+  .fig figcaption { color:var(--muted); font-size:13.5px; margin-top:8px; }
+  figure { margin:0; }
+  .answer { border-left:4px solid var(--accent); }
+  .answer h3 { margin-top:0; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  table { border-collapse:collapse; width:100%; font-size:14.5px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:12.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  tr.hit td { background:#e8f4ee; }
+  .tag { display:inline-block; font-size:11.5px; font-weight:700; padding:1px 7px; border-radius:10px; margin-right:4px; }
+  .m { background:#e8f0fa; color:var(--blue); } .v { background:#f6ecdf; color:var(--warn); } .c { background:#e3f2ec; color:var(--accent); } .o { background:#eceff3; color:var(--muted); }
+  .files { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:14px; }
+  .file { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .file h4 { margin:0 0 2px; font:600 14px ui-monospace, Menlo, monospace; }
+  .file .role { font-size:12.5px; color:var(--muted); margin-bottom:8px; }
+  .file ul { margin:0; padding-left:18px; font-size:14px; }
+  .file li { margin:3px 0; }
+  .file li code { font-size:12.5px; }
+  .callout { background:#fff8ec; border:1px solid #f0d9b5; border-radius:10px; padding:12px 16px; font-size:14.5px; }
+  footer { color:var(--muted); font-size:13px; margin-top:50px; }
+  @media (max-width:760px) { .grid2 { grid-template-columns:1fr; } h1 { font-size:28px; } table { display:block; overflow-x:auto; } }
+</style>
+</head>
+<body>
+<nav><div>
+  <a href="#data">1 · Data</a><a href="#mvc">2 · MVC</a><a href="#request">3 · A request</a><a href="#classes">4 · Classes</a>
+  <a href="#code">5 · Code tour</a><a href="#csa">6 · The algorithm</a><a href="#dsa">7 · DSA used</a><a href="#bench">8 · Benchmark</a><a href="#design">9 · System design</a><a href="#database">10 · Database</a>
+</div></nav>
+<main>
+<h1>RailHop: how it works</h1>
+<p class="lede">An Indian Railways journey planner that finds the earliest arrival between two stations, including changes and "go the wrong way first" routes. This page explains where the data comes from, how the code is organised, and the algorithms inside.</p>
+
+<!-- ============ 1. DATA ============ -->
+<h2 id="data"><span class="n">1</span>Where the data comes from</h2>
+<p>RailHop uses no live Indian Railways API, because there isn't a public one. It uses a <b>timetable snapshot</b> in GTFS, the standard format Google Maps and most journey planners use: a zip of CSV files describing stations, trains, stop times and running days.</p>
+
+<figure class="fig">
+<svg viewBox="0 0 1060 270" role="img" aria-label="Data pipeline from Indian Railways to RailHop memory, directly or through PostgreSQL">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5d6b7a"/></marker></defs>
+  <g font-size="13" text-anchor="middle" fill="#1c2430">
+    <rect x="10" y="40" width="150" height="74" rx="10" fill="#eceff3" stroke="#c3ccd6"/>
+    <text x="85" y="68" font-weight="700">Indian Railways</text><text x="85" y="86">train schedules</text><text x="85" y="102" fill="#5d6b7a" font-size="11.5">(online train info)</text>
+    <rect x="190" y="40" width="160" height="74" rx="10" fill="#eceff3" stroke="#c3ccd6"/>
+    <text x="270" y="68" font-weight="700">Neo2308 project</text><text x="270" y="86">fetches + converts</text><text x="270" y="102" fill="#5d6b7a" font-size="11.5">to GTFS (unofficial)</text>
+    <rect x="380" y="40" width="160" height="74" rx="10" fill="#eceff3" stroke="#c3ccd6"/>
+    <text x="460" y="68" font-weight="700">Mobility Database</text><text x="460" y="86">public mirror</text><text x="460" y="102" fill="#5d6b7a" font-size="11.5">feed mdb-2867</text>
+    <rect x="570" y="40" width="150" height="74" rx="10" fill="#e3f2ec" stroke="#0b6e4f"/>
+    <text x="645" y="68" font-weight="700">fetch_data.py</text><text x="645" y="86">downloads once</text><text x="645" y="102" fill="#5d6b7a" font-size="11.5">3.7 MB zip</text>
+    <rect x="750" y="40" width="140" height="74" rx="10" fill="#e3f2ec" stroke="#0b6e4f"/>
+    <text x="820" y="68" font-weight="700">data/gtfs.zip</text><text x="820" y="86">on disk</text><text x="820" y="102" fill="#5d6b7a" font-size="11.5">git-ignored</text>
+    <rect x="920" y="40" width="130" height="74" rx="10" fill="#e8f0fa" stroke="#1f5fa8"/>
+    <text x="985" y="68" font-weight="700">In memory</text><text x="985" y="86">Feed objects</text><text x="985" y="102" fill="#5d6b7a" font-size="11.5">loaded in 0.3–0.4 s</text>
+    <rect x="750" y="190" width="140" height="64" rx="10" fill="#e8f0fa" stroke="#1f5fa8"/>
+    <text x="820" y="216" font-weight="700">PostgreSQL</text><text x="820" y="234">8 tables</text><text x="820" y="248" fill="#5d6b7a" font-size="11.5">RDS on AWS</text>
+  </g>
+  <g stroke="#5d6b7a" stroke-width="1.6" marker-end="url(#ar)">
+    <line x1="160" y1="77" x2="186" y2="77"/><line x1="350" y1="77" x2="376" y2="77"/><line x1="540" y1="77" x2="566" y2="77"/>
+    <line x1="720" y1="77" x2="746" y2="77"/><line x1="890" y1="77" x2="916" y2="77"/>
+    <line x1="820" y1="114" x2="820" y2="186"/>
+    <polyline points="890,222 985,222 985,118" fill="none"/>
+  </g>
+  <g font-size="12" fill="#5d6b7a" text-anchor="middle">
+    <text x="275" y="20">outside this project</text>
+    <line x1="10" y1="28" x2="540" y2="28" stroke="#c3ccd6" stroke-dasharray="4 4"/>
+    <text x="810" y="20">inside RailHop</text>
+    <line x1="570" y1="28" x2="1050" y2="28" stroke="#0b6e4f" stroke-dasharray="4 4"/>
+    <text x="812" y="150" text-anchor="end">import_timetable.py</text><text x="812" y="166" text-anchor="end">(about 4 s, once)</text>
+    <text x="937" y="242">at startup</text>
+    <text x="903" y="70" text-anchor="middle" font-size="10.5">or</text>
+  </g>
+</svg>
+<figcaption>The timetable was built by P. Radha Krishna (github.com/Neo2308/indianrailways-gtfs) from online train information. RailHop downloads the 2026-05-30 snapshot from the Mobility Database mirror. It reaches memory one of two ways: straight from the zip for a quick local run, or through PostgreSQL when <code>RAILHOP_DATABASE_URL</code> is set, which is how it runs on AWS. Both give exactly the same timetable.</figcaption>
+</figure>
+
+<div class="grid2">
+  <div class="card"><h3 style="margin-top:0">What's in it</h3>
+    <table>
+      <tr><td>Stations</td><td class="num">8,565</td></tr>
+      <tr><td>Passenger trains (after removing freight/parcel/test, and one that can never run)</td><td class="num">10,066</td></tr>
+      <tr><td>Stop times (train × station)</td><td class="num">195,736</td></tr>
+      <tr><td>Connections on one day</td><td class="num">≈142,000</td></tr>
+      <tr><td>Connections in a 4-day search window</td><td class="num">570,025</td></tr>
+      <tr><td>Download size</td><td class="num">3.7 MB</td></tr>
+    </table>
+  </div>
+  <div class="card"><h3 style="margin-top:0">The files inside the zip</h3>
+    <table>
+      <tr><td><code>stops.txt</code></td><td>station code, name, latitude, longitude</td></tr>
+      <tr><td><code>routes.txt</code></td><td>train number and name</td></tr>
+      <tr><td><code>trips.txt</code></td><td>one run pattern of a train, linked to its running days</td></tr>
+      <tr><td><code>stop_times.txt</code></td><td>arrival and departure at every stop</td></tr>
+      <tr><td><code>calendar.txt</code></td><td>which weekdays a train runs, between which dates</td></tr>
+      <tr><td><code>feed_info.txt</code></td><td>version and validity</td></tr>
+    </table>
+  </div>
+</div>
+
+<div class="card answer">
+  <h3>Do we need to keep the data in the repository? No.</h3>
+  <p style="margin:0 0 8px">The data is <b>reproducible</b>: <code>scripts/fetch_data.py</code> downloads the exact same dated snapshot from a fixed URL, and the README records its SHA-256 hash. So the repo holds the <i>recipe</i>, not the ingredients. <code>data/</code> is in <code>.gitignore</code>.</p>
+  <ul style="margin:0;padding-left:20px">
+    <li><b>Licence:</b> the feed states no licence. Using it for study is fine, but re-publishing a copy inside your repo is the one thing best avoided.</li>
+    <li><b>Freshness:</b> timetables change. Fetching means you can update by changing one URL, without large binary files piling up in git history.</li>
+    <li><b>Deployment:</b> on AWS the importer loads it into RDS once; the zip itself can sit in an S3 bucket. The database is the copy the app reads, not git.</li>
+  </ul>
+</div>
+
+<!-- ============ 2. MVC ============ -->
+<h2 id="mvc"><span class="n">2</span>The MVC architecture</h2>
+<p><b>Model–View–Controller</b> splits an app into the data (Model), what the user sees (View) and the code that handles requests and connects the two (Controller). RailHop adds two common extra layers: a <b>service layer</b> for business logic, and a <b>repository</b> for data access. Each layer only talks to the one below it.</p>
+
+<figure class="fig">
+<svg viewBox="0 0 900 640" role="img" aria-label="Layer diagram of RailHop">
+  <defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5d6b7a"/></marker></defs>
+  <g font-size="14" fill="#1c2430">
+    <!-- browser -->
+    <rect x="250" y="10" width="400" height="60" rx="10" fill="#f6ecdf" stroke="#a15c00"/>
+    <circle cx="276" cy="40" r="13" fill="#a15c00"/><text x="276" y="45" text-anchor="middle" fill="#fff" font-weight="800" font-size="13">V</text>
+    <text x="300" y="36" font-weight="700">Browser · web/index.html</text><text x="300" y="56" font-size="12.5" fill="#5d6b7a">form, journey cards, route map (renders the JSON)</text>
+    <!-- controllers -->
+    <rect x="250" y="120" width="400" height="60" rx="10" fill="#e3f2ec" stroke="#0b6e4f"/>
+    <circle cx="276" cy="150" r="13" fill="#0b6e4f"/><text x="276" y="155" text-anchor="middle" fill="#fff" font-weight="800" font-size="13">C</text>
+    <text x="300" y="146" font-weight="700">controllers/</text><text x="300" y="166" font-size="12.5" fill="#5d6b7a">journey · station · meta · page routes</text>
+    <!-- deps -->
+    <rect x="20" y="120" width="180" height="60" rx="10" fill="#eceff3" stroke="#c3ccd6"/>
+    <text x="110" y="146" text-anchor="middle" font-weight="700">dependencies.py</text><text x="110" y="166" text-anchor="middle" font-size="12.5" fill="#5d6b7a">gives the shared service</text>
+    <!-- views -->
+    <rect x="700" y="120" width="180" height="60" rx="10" fill="#f6ecdf" stroke="#a15c00"/>
+    <circle cx="724" cy="150" r="13" fill="#a15c00"/><text x="724" y="155" text-anchor="middle" fill="#fff" font-weight="800" font-size="13">V</text>
+    <text x="746" y="146" font-weight="700">views/</text><text x="746" y="166" font-size="12.5" fill="#5d6b7a">model → JSON</text>
+    <!-- services -->
+    <rect x="250" y="230" width="400" height="60" rx="10" fill="#eceff3" stroke="#8a97a6"/>
+    <text x="300" y="256" font-weight="700">services/planner_service.py</text><text x="300" y="276" font-size="12.5" fill="#5d6b7a">business logic: search, rank, cache per date</text>
+    <!-- algorithms -->
+    <rect x="250" y="340" width="400" height="60" rx="10" fill="#eceff3" stroke="#8a97a6"/>
+    <text x="300" y="366" font-weight="700">algorithms/</text><text x="300" y="386" font-size="12.5" fill="#5d6b7a">connection scan · Dijkstra · trie · geo  (the DSA)</text>
+    <!-- models -->
+    <rect x="250" y="450" width="400" height="60" rx="10" fill="#e8f0fa" stroke="#1f5fa8"/>
+    <circle cx="276" cy="480" r="13" fill="#1f5fa8"/><text x="276" y="485" text-anchor="middle" fill="#fff" font-weight="800" font-size="13">M</text>
+    <text x="300" y="476" font-weight="700">models/</text><text x="300" y="496" font-size="12.5" fill="#5d6b7a">Station · Trip · Service · Connections · Journey</text>
+    <!-- repositories -->
+    <rect x="250" y="560" width="400" height="60" rx="10" fill="#eceff3" stroke="#8a97a6"/>
+    <text x="300" y="586" font-weight="700">repositories/</text><text x="300" y="606" font-size="12.5" fill="#5d6b7a">gtfs_repository · postgres_repository → model objects</text>
+    <!-- data -->
+    <rect x="700" y="560" width="180" height="60" rx="10" fill="#fff" stroke="#8a97a6" stroke-dasharray="5 4"/>
+    <text x="790" y="586" text-anchor="middle" font-weight="700">gtfs.zip / PostgreSQL</text><text x="790" y="606" text-anchor="middle" font-size="12.5" fill="#5d6b7a">timetable source</text>
+  </g>
+  <g stroke="#5d6b7a" stroke-width="1.6" marker-end="url(#a2)" fill="none">
+    <line x1="420" y1="70" x2="420" y2="116"/><line x1="480" y1="120" x2="480" y2="74"/>
+    <line x1="450" y1="180" x2="450" y2="226"/>
+    <line x1="450" y1="290" x2="450" y2="336"/>
+    <line x1="450" y1="400" x2="450" y2="446"/>
+    <line x1="450" y1="560" x2="450" y2="514"/>
+    <line x1="700" y1="590" x2="654" y2="590"/>
+    <line x1="650" y1="150" x2="696" y2="150"/>
+    <line x1="200" y1="150" x2="246" y2="150"/>
+  </g>
+  <g font-size="12" fill="#5d6b7a">
+    <text x="412" y="98" text-anchor="end">HTTP request</text><text x="488" y="98">JSON response</text>
+    <text x="458" y="208">plan(query)</text><text x="458" y="318">search(…)</text><text x="458" y="428">reads arrays</text>
+    <text x="458" y="540">creates</text><text x="676" y="580" text-anchor="middle">reads</text>
+    <text x="673" y="142" text-anchor="middle">result</text><text x="223" y="142" text-anchor="middle">Depends()</text>
+  </g>
+</svg>
+<figcaption>Coloured badges mark the three MVC roles. Grey layers sit between them: the service holds the business rules, the algorithms do the searching, and the repository is the only code that knows whether the data comes from a GTFS file or from PostgreSQL.</figcaption>
+</figure>
+
+<table class="card" style="padding:0">
+  <tr><th>Layer</th><th>Folder</th><th>Its one job</th><th>It must not…</th></tr>
+  <tr><td><span class="tag c">C</span>Controller</td><td><code>controllers/</code></td><td>Read the HTTP request, validate it, call a service, return a view</td><td>contain search logic</td></tr>
+  <tr><td><span class="tag v">V</span>View</td><td><code>views/</code>, <code>web/index.html</code></td><td>Shape results for display: clock times, warning text, JSON; draw the page</td><td>decide which journey is best</td></tr>
+  <tr><td><span class="tag o">S</span>Service</td><td><code>services/</code></td><td>Business rules: several departures, Pareto filter, late trains, caching</td><td>know about HTTP or JSON</td></tr>
+  <tr><td><span class="tag o">A</span>Algorithms</td><td><code>algorithms/</code></td><td>Pure DSA: given arrays, find journeys</td><td>know where data came from</td></tr>
+  <tr><td><span class="tag m">M</span>Model</td><td><code>models/</code></td><td>The data shapes: Station, Trip, Connections, Journey</td><td>do I/O</td></tr>
+  <tr><td><span class="tag o">R</span>Repository</td><td><code>repositories/</code></td><td>Load the zip or the database into models; save the timetable to the database</td><td>be visible to controllers</td></tr>
+</table>
+
+<div class="callout"><b>Why this pays off:</b> when the timetable moved into PostgreSQL, the only changes were a new <code>postgres_repository.py</code> and one <code>if</code> in <code>dependencies.py</code>. The search, the service and the controllers were not touched. If a mobile app needs a different JSON shape, only <code>views/</code> changes. The tests in <code>tests/test_api.py</code> swap the real service for a tiny test network through dependency injection, so no layer has to be rewritten to test it.</div>
+
+<!-- ============ 3. REQUEST ============ -->
+<h2 id="request"><span class="n">3</span>Life of one search request</h2>
+<p>What happens when you search Chengannur → Ernakulam after 11:30:</p>
+<figure class="fig">
+<svg viewBox="0 0 920 600" role="img" aria-label="Sequence diagram of a journey search">
+  <defs>
+    <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1c2430"/></marker>
+    <marker id="a3d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5d6b7a"/></marker>
+  </defs>
+  <g font-size="12.5" text-anchor="middle" font-weight="700" fill="#1c2430">
+    <rect x="10" y="10" width="120" height="40" rx="8" fill="#f6ecdf" stroke="#a15c00"/><text x="70" y="35">Browser</text>
+    <rect x="155" y="10" width="130" height="40" rx="8" fill="#e3f2ec" stroke="#0b6e4f"/><text x="220" y="35">journey_controller</text>
+    <rect x="310" y="10" width="120" height="40" rx="8" fill="#eceff3" stroke="#8a97a6"/><text x="370" y="35">get_planner</text>
+    <rect x="455" y="10" width="130" height="40" rx="8" fill="#eceff3" stroke="#8a97a6"/><text x="520" y="35">PlannerService</text>
+    <rect x="615" y="10" width="130" height="40" rx="8" fill="#eceff3" stroke="#8a97a6"/><text x="680" y="35">csa.search</text>
+    <rect x="775" y="10" width="130" height="40" rx="8" fill="#f6ecdf" stroke="#a15c00"/><text x="840" y="35">journey_view</text>
+  </g>
+  <g stroke="#c3ccd6" stroke-dasharray="4 4"><line x1="70" y1="50" x2="70" y2="590"/><line x1="220" y1="50" x2="220" y2="590"/><line x1="370" y1="50" x2="370" y2="590"/><line x1="520" y1="50" x2="520" y2="590"/><line x1="680" y1="50" x2="680" y2="590"/><line x1="840" y1="50" x2="840" y2="590"/></g>
+  <g stroke-width="1.5" fill="none">
+    <line x1="70" y1="90" x2="216" y2="90" stroke="#1c2430" marker-end="url(#a3)"/>
+    <line x1="220" y1="130" x2="366" y2="130" stroke="#1c2430" marker-end="url(#a3)"/>
+    <line x1="370" y1="170" x2="224" y2="170" stroke="#5d6b7a" stroke-dasharray="5 4" marker-end="url(#a3d)"/>
+    <line x1="220" y1="210" x2="516" y2="210" stroke="#1c2430" marker-end="url(#a3)"/>
+    <path d="M520,240 h34 v18 h-30" stroke="#1c2430" marker-end="url(#a3)"/>
+    <line x1="520" y1="300" x2="676" y2="300" stroke="#1c2430" marker-end="url(#a3)"/>
+    <line x1="680" y1="340" x2="524" y2="340" stroke="#5d6b7a" stroke-dasharray="5 4" marker-end="url(#a3d)"/>
+    <path d="M520,370 h34 v18 h-30" stroke="#1c2430" marker-end="url(#a3)"/>
+    <line x1="520" y1="430" x2="224" y2="430" stroke="#5d6b7a" stroke-dasharray="5 4" marker-end="url(#a3d)"/>
+    <line x1="220" y1="470" x2="836" y2="470" stroke="#1c2430" marker-end="url(#a3)"/>
+    <line x1="840" y1="510" x2="224" y2="510" stroke="#5d6b7a" stroke-dasharray="5 4" marker-end="url(#a3d)"/>
+    <line x1="220" y1="560" x2="74" y2="560" stroke="#5d6b7a" stroke-dasharray="5 4" marker-end="url(#a3d)"/>
+  </g>
+  <g font-size="12" fill="#1c2430" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="4">
+    <text x="145" y="83">① GET /api/journeys</text>
+    <text x="295" y="123">② Depends()</text>
+    <text x="295" y="163">③ shared service</text>
+    <text x="368" y="203">④ plan(JourneyQuery)</text>
+    <text x="562" y="245" text-anchor="start">⑤ day's connections (LRU cache, or build + sort)</text>
+    <text x="600" y="293">⑥ search() × few</text>
+    <text x="600" y="333">⑦ best journey per no. of trains</text>
+    <text x="562" y="375" text-anchor="start">⑧ remove duplicates, Pareto filter</text>
+    <text x="370" y="423">⑨ PlanResult (model objects)</text>
+    <text x="530" y="463">⑩ plan_to_dict(result)</text>
+    <text x="530" y="503">⑪ JSON + notes ("goes away first…")</text>
+    <text x="145" y="553">⑫ 200 OK, JSON</text>
+  </g>
+</svg>
+<figcaption>Solid arrows are calls, dashed arrows are return values. Bad input (unknown station, time like "9am") is stopped at step ① by FastAPI's validation (HTTP 422) or by the controller (400 / 404), before any search runs.</figcaption>
+</figure>
+
+<!-- ============ 4. CLASSES ============ -->
+<h2 id="classes"><span class="n">4</span>Class diagram</h2>
+<figure class="fig">
+<svg viewBox="0 0 1000 580" role="img" aria-label="Class diagram of the main models">
+  <g font-size="12.5" fill="#1c2430">
+    <!-- Row 1 -->
+    <g><rect x="20" y="20" width="220" height="126" rx="6" fill="#e8f0fa" stroke="#1f5fa8"/><rect x="20" y="20" width="220" height="26" rx="6" fill="#1f5fa8"/><text x="130" y="38" text-anchor="middle" fill="#fff" font-weight="700">Station</text>
+      <text x="32" y="64">code: str  ("CNGR")</text><text x="32" y="82">name: str</text><text x="32" y="100">lat, lon: float</text><text x="32" y="118">trains: int</text><text x="32" y="136" fill="#5d6b7a">(rank for autocomplete)</text></g>
+    <g><rect x="290" y="20" width="220" height="126" rx="6" fill="#e8f0fa" stroke="#1f5fa8"/><rect x="290" y="20" width="220" height="26" rx="6" fill="#1f5fa8"/><text x="400" y="38" text-anchor="middle" fill="#fff" font-weight="700">Feed</text>
+      <text x="302" y="64">stations: list[Station]</text><text x="302" y="82">trips: list[Trip]</text><text x="302" y="100">version: str</text><text x="302" y="118">valid_from, valid_to</text></g>
+    <g><rect x="560" y="20" width="220" height="108" rx="6" fill="#e8f0fa" stroke="#1f5fa8"/><rect x="560" y="20" width="220" height="26" rx="6" fill="#1f5fa8"/><text x="670" y="38" text-anchor="middle" fill="#fff" font-weight="700">Trip</text>
+      <text x="572" y="64">number: str  ("16346")</text><text x="572" y="82">name: str</text><text x="572" y="100">service: Service</text><text x="572" y="118">stops: [(station, arr, dep)]</text></g>
+    <g><rect x="820" y="20" width="170" height="108" rx="6" fill="#e8f0fa" stroke="#1f5fa8"/><rect x="820" y="20" width="170" height="26" rx="6" fill="#1f5fa8"/><text x="905" y="38" text-anchor="middle" fill="#fff" font-weight="700">Service</text>
+      <text x="832" y="64">weekdays: 7 × bool</text><text x="832" y="82">start, end: date</text><line x1="820" y1="92" x2="990" y2="92" stroke="#1f5fa8"/><text x="832" y="112">runs_on(day) → bool</text></g>
+    <!-- Row 2 -->
+    <g><rect x="290" y="200" width="260" height="144" rx="6" fill="#e8f0fa" stroke="#1f5fa8"/><rect x="290" y="200" width="260" height="26" rx="6" fill="#1f5fa8"/><text x="420" y="218" text-anchor="middle" fill="#fff" font-weight="700">Connections</text>
+      <text x="302" y="244">day: date</text><text x="302" y="262">dep, arr: list[int]   (sorted)</text><text x="302" y="280">frm, to: list[int]</text><text x="302" y="298">run, pos: list[int]</text><text x="302" y="316">runs: [(trip, start, delay)]</text><line x1="290" y1="324" x2="550" y2="324" stroke="#1f5fa8"/><text x="302" y="339">first_after(minute) → index</text></g>
+    <g><rect x="600" y="200" width="200" height="108" rx="6" fill="#e8f0fa" stroke="#1f5fa8"/><rect x="600" y="200" width="200" height="26" rx="6" fill="#1f5fa8"/><text x="700" y="218" text-anchor="middle" fill="#fff" font-weight="700">Journey</text>
+      <text x="612" y="244">legs: list[Leg]</text><text x="612" y="262">depart, arrive: int</text><text x="612" y="280">target: int</text></g>
+    <g><rect x="840" y="200" width="150" height="72" rx="6" fill="#e8f0fa" stroke="#1f5fa8"/><rect x="840" y="200" width="150" height="26" rx="6" fill="#1f5fa8"/><text x="915" y="218" text-anchor="middle" fill="#fff" font-weight="700">Leg</text>
+      <text x="852" y="244">board: int</text><text x="852" y="262">alight: int</text></g>
+    <!-- Row 3 -->
+    <g><rect x="20" y="400" width="260" height="144" rx="6" fill="#eceff3" stroke="#8a97a6"/><rect x="20" y="400" width="260" height="26" rx="6" fill="#5d6b7a"/><text x="150" y="418" text-anchor="middle" fill="#fff" font-weight="700">PlannerService</text>
+      <text x="32" y="444">feed: Feed</text><text x="32" y="462">index: StationIndex</text><text x="32" y="480">by_code: dict[str, int]</text><text x="32" y="498">by_number: dict[str, list]</text><line x1="20" y1="506" x2="280" y2="506" stroke="#8a97a6"/><text x="32" y="522">plan(query) → PlanResult</text><text x="32" y="539">find_stations(text) → ids</text></g>
+    <g><rect x="320" y="400" width="240" height="162" rx="6" fill="#eceff3" stroke="#8a97a6"/><rect x="320" y="400" width="240" height="26" rx="6" fill="#5d6b7a"/><text x="440" y="418" text-anchor="middle" fill="#fff" font-weight="700">JourneyQuery  (frozen)</text>
+      <text x="332" y="444">origin, target: int</text><text x="332" y="462">day: date</text><text x="332" y="480">after: int  (minutes)</text><text x="332" y="498">change: int = 10</text><text x="332" y="516">nearby: bool = True</text><text x="332" y="534">options: int = 5</text><text x="332" y="552">late: (train, start, min)?</text></g>
+    <g><rect x="600" y="400" width="200" height="108" rx="6" fill="#eceff3" stroke="#8a97a6"/><rect x="600" y="400" width="200" height="26" rx="6" fill="#5d6b7a"/><text x="700" y="418" text-anchor="middle" fill="#fff" font-weight="700">PlanResult</text>
+      <text x="612" y="444">query: JourneyQuery</text><text x="612" y="462">connections</text><text x="612" y="480">journeys: list[Journey]</text><text x="612" y="498">stats: Stats</text></g>
+    <g><rect x="840" y="400" width="150" height="90" rx="6" fill="#eceff3" stroke="#8a97a6"/><rect x="840" y="400" width="150" height="26" rx="6" fill="#5d6b7a"/><text x="915" y="418" text-anchor="middle" fill="#fff" font-weight="700">StationIndex</text>
+      <text x="852" y="444">root: trie node</text><line x1="840" y1="454" x2="990" y2="454" stroke="#8a97a6"/><text x="852" y="474">find(query) → ids</text></g>
+  </g>
+  <g stroke="#1c2430" stroke-width="1.4" fill="none">
+    <line x1="290" y1="70" x2="240" y2="70"/><line x1="510" y1="70" x2="560" y2="70"/><line x1="780" y1="70" x2="820" y2="70"/>
+    <line x1="420" y1="200" x2="420" y2="146" stroke-dasharray="5 4"/>
+    <line x1="800" y1="240" x2="840" y2="240"/>
+    <line x1="600" y1="300" x2="550" y2="300" stroke-dasharray="5 4"/>
+    <line x1="700" y1="400" x2="700" y2="308"/>
+  </g>
+  <g font-size="11.5" fill="#5d6b7a">
+    <text x="245" y="64">1..*</text><text x="530" y="64">1..*</text><text x="785" y="64">*..1</text>
+    <text x="428" y="178">built from Feed, per date</text>
+    <text x="808" y="234">1..*</text>
+    <text x="556" y="318">indexes into</text>
+    <text x="708" y="360">1..*</text>
+  </g>
+</svg>
+<figcaption>Blue = models (<code>models/</code>), grey = service-layer classes. Dashed lines are "uses / is built from" relationships rather than ownership. A Leg stores two integer positions into the Connections arrays instead of copying times and stations, which keeps search results tiny.</figcaption>
+</figure>
+
+<!-- ============ 5. CODE TOUR ============ -->
+<h2 id="code"><span class="n">5</span>Code tour: every file and function</h2>
+<p>About 1,240 lines of Python in <code>railhop/</code> (comments included), plus one HTML page. In the order a request touches them:</p>
+<div class="files">
+  <div class="file"><h4>main.py</h4><div class="role"><span class="tag o">entry</span>creates the app</div><ul>
+    <li><code>create_app()</code>: builds FastAPI and plugs in the four controllers. <code>app</code> is what uvicorn runs.</li></ul></div>
+  <div class="file"><h4>config.py</h4><div class="role"><span class="tag o">config</span>settings</div><ul>
+    <li><code>DATA_FILE</code>, <code>WEB_DIR</code>: paths, overridable with the <code>RAILHOP_DATA</code> environment variable.</li>
+    <li><code>DATABASE_URL</code>: from <code>RAILHOP_DATABASE_URL</code>. When set, the timetable comes from PostgreSQL.</li></ul></div>
+  <div class="file"><h4>dependencies.py</h4><div class="role"><span class="tag o">DI</span>dependency injection</div><ul>
+    <li><code>get_planner()</code>: what controllers ask for with <code>Depends()</code>. Returns 503 if the data isn't downloaded.</li>
+    <li><code>_load()</code>: builds the PlannerService once (singleton through <code>lru_cache(maxsize=1)</code>), from PostgreSQL if a database URL is set, otherwise from the zip.</li></ul></div>
+  <div class="file"><h4>controllers/journey_controller.py</h4><div class="role"><span class="tag c">C</span>main search route</div><ul>
+    <li><code>journeys(origin, target, day, after, change, nearby, late_…)</code>: validates, builds a <code>JourneyQuery</code>, calls <code>plan()</code>, times it, returns the view.</li></ul></div>
+  <div class="file"><h4>controllers/station_controller.py, meta_controller.py, page_controller.py</h4><div class="role"><span class="tag c">C</span>small routes</div><ul>
+    <li><code>stations(q)</code>: autocomplete, <code>GET /api/stations</code>.</li>
+    <li><code>meta()</code>: which timetable is loaded.</li>
+    <li><code>index()</code>: serves <code>web/index.html</code>.</li></ul></div>
+  <div class="file"><h4>services/planner_service.py</h4><div class="role"><span class="tag o">S</span>business logic</div><ul>
+    <li><code>PlannerService.__init__(feed)</code>: builds the station trie and lookup maps.</li>
+    <li><code>plan(query)</code>: runs the search a few times from later start times to collect up to 5 options within a day, removes duplicates.</li>
+    <li><code>_build(day, late)</code>: the day's connections, with an optional late train shifted (LRU-cached).</li>
+    <li><code>find_stations(text)</code>: autocomplete via the trie.</li>
+    <li><code>_dominant(journeys)</code>: Pareto filter, sorted by arrival.</li></ul></div>
+  <div class="file"><h4>algorithms/csa.py</h4><div class="role"><span class="tag o">DSA</span>the core search</div><ul>
+    <li><code>search(c, origins, targets, change, max_trains)</code>: single-pass connection scan, best journey for each number of trains, with pruning.</li>
+    <li><code>_rebuild(c, rounds, k, target)</code>: follows parent pointers back to list the legs.</li></ul></div>
+  <div class="file"><h4>algorithms/baseline.py</h4><div class="role"><span class="tag o">DSA</span>reference searches</div><ul>
+    <li><code>departures_by_station(c)</code>: adjacency lists + "next stop on this train" links.</li>
+    <li><code>earliest_arrival(…)</code>: time-dependent Dijkstra with a min-heap.</li>
+    <li><code>search_by_rounds(…)</code>: connection scan with one full pass per number of trains.</li></ul></div>
+  <div class="file"><h4>algorithms/station_trie.py, geo.py</h4><div class="role"><span class="tag o">DSA</span>lookup and distance</div><ul>
+    <li><code>StationIndex(stations)</code>, <code>find(query)</code>: prefix trie with the busiest stations stored at each node.</li>
+    <li><code>distance_km(a, b)</code>: haversine great-circle distance.</li>
+    <li><code>same_city(stations, s)</code>: Ernakulam Jn + Ernakulam Town.</li></ul></div>
+  <div class="file"><h4>models/connections.py</h4><div class="role"><span class="tag m">M</span>the day's timetable</div><ul>
+    <li><code>build(feed, day, delays)</code>: expands every train running in the 4-day window into connections, then sorts by departure.</li>
+    <li><code>Connections.first_after(minute)</code>: binary search for the start of the scan.</li></ul></div>
+  <div class="file"><h4>models/timetable.py, journey.py</h4><div class="role"><span class="tag m">M</span>entities</div><ul>
+    <li><code>Station</code>, <code>Service.runs_on(day)</code>, <code>Trip</code>, <code>Feed</code>.</li>
+    <li><code>Leg</code>, <code>Journey</code>, <code>Stats</code> (counts connections scanned, for the benchmark).</li></ul></div>
+  <div class="file"><h4>repositories/gtfs_repository.py</h4><div class="role"><span class="tag o">R</span>data access</div><ul>
+    <li><code>load(path)</code>: reads the six CSVs from the zip, drops freight/parcel/test trains, turns station codes into integers.</li>
+    <li><code>_minutes()</code>, <code>_day()</code>, <code>_title()</code>: parse "25:10", "20260530", tidy "ERNAKULAM JN".</li></ul></div>
+  <div class="file"><h4>repositories/postgres_repository.py</h4><div class="role"><span class="tag o">R</span>data access (database)</div><ul>
+    <li><code>save(engine, feed, sha)</code>: replaces the timetable in one transaction; upserts stations by code so their ids never change.</li>
+    <li><code>load(engine)</code>: reads it back in four bulk queries (no N+1) into the same <code>Feed</code> the zip loader returns.</li>
+    <li><code>counts(engine)</code>: rows per timetable table.</li></ul></div>
+  <div class="file"><h4>db/tables.py, db/engine.py</h4><div class="role"><span class="tag o">DB</span>schema and connections</div><ul>
+    <li><code>StationRow</code>, <code>ServiceRow</code>, <code>TrainRow</code>, <code>StopTimeRow</code>, <code>FeedInfoRow</code>: timetable tables.</li>
+    <li><code>UserRow</code>, <code>SavedTripRow</code>, <code>SearchLogRow</code>: user tables, with keys, indexes and check constraints.</li>
+    <li><code>get_engine(url)</code>: one connection pool per process, with <code>pool_pre_ping</code> for RDS.</li></ul></div>
+  <div class="file"><h4>migrations/</h4><div class="role"><span class="tag o">DB</span>schema versions (Alembic)</div><ul>
+    <li><code>env.py</code>: connects using <code>RAILHOP_DATABASE_URL</code>.</li>
+    <li><code>versions/1be991def84a_…py</code>: <code>upgrade()</code> creates the 8 tables, <code>downgrade()</code> drops them.</li></ul></div>
+  <div class="file"><h4>views/journey_view.py, station_view.py</h4><div class="role"><span class="tag v">V</span>presentation</div><ul>
+    <li><code>plan_to_dict(feed, by_code, result)</code>: the full JSON response.</li>
+    <li><code>journey_to_dict(…)</code>: legs, stops, change times and the plain-English warnings.</li>
+    <li><code>clock(minute)</code>: 1510 → "01:10", day +1.</li>
+    <li><code>station_to_dict(feed, s)</code>.</li></ul></div>
+  <div class="file"><h4>web/index.html</h4><div class="role"><span class="tag v">V</span>the page</div><ul>
+    <li><code>autocomplete()</code>: debounced station search with keyboard support.</li>
+    <li><code>search()</code>, <code>card()</code>: calls the API and draws journey cards.</li>
+    <li><code>map()</code>: SVG route sketch from station coordinates, with label collision avoidance.</li></ul></div>
+  <div class="file"><h4>tests/ and scripts/</h4><div class="role"><span class="tag o">quality</span>checks and tools</div><ul>
+    <li><code>test_planner.py</code>: backtracking, change times, running days, midnight, late trains, nearby stations.</li>
+    <li><code>test_search_matches_baseline.py</code>: CSA = Dijkstra = round-based on 150 random all-India journeys.</li>
+    <li><code>test_api.py</code>: routes, validation, page.</li>
+    <li><code>test_database.py</code>: zip and database give the same journeys, re-import keeps saved trips, failed import rolls back, constraints, migration down and up.</li>
+    <li><code>fetch_data.py</code>, <code>import_timetable.py</code>, <code>benchmark.py</code>.</li></ul></div>
+</div>
+
+<!-- ============ 6. CSA ============ -->
+<h2 id="csa"><span class="n">6</span>The algorithm, with the Kerala example</h2>
+<p>A <b>connection</b> is the smallest piece of travel: one train from one stop to the next. <code>build()</code> puts all of them in one list <b>sorted by departure time</b>. These are real rows from the data:</p>
+
+<div class="card" style="padding:6px 8px">
+<table>
+  <tr><th class="num">dep</th><th class="num">arr</th><th>from</th><th>to</th><th>train</th><th>what the scan decides</th></tr>
+  <tr><td class="num">11:48</td><td class="num">11:55</td><td>Chengannur</td><td>Cheriyanad</td><td>66327</td><td>You're at Chengannur from 11:30 → board. Cheriyanad reached 11:55.</td></tr>
+  <tr><td class="num">11:56</td><td class="num">12:03</td><td>Cheriyanad</td><td>Mavelikara</td><td>66327</td><td>Already on this train → Mavelikara 12:03.</td></tr>
+  <tr><td class="num">12:04</td><td class="num">12:13</td><td>Mavelikara</td><td>Kayamkulam</td><td>66327</td><td>Kayamkulam reached 12:13 with 1 train.</td></tr>
+  <tr><td class="num">12:17</td><td class="num">12:26</td><td>Chengannur</td><td>Tiruvalla</td><td>66308</td><td>Board at Chengannur → the direct MEMU, Ernakulam at 14:50.</td></tr>
+  <tr class="hit"><td class="num">12:47</td><td class="num">13:24</td><td>Kayamkulam</td><td>Alappuzha</td><td>19577</td><td>Kayamkulam 12:13 + 10 min change ≤ 12:47 → board with 2 trains.</td></tr>
+  <tr class="hit"><td class="num">13:27</td><td class="num">14:10</td><td>Alappuzha</td><td>Ernakulam Jn</td><td>19577</td><td>Ernakulam at 14:10, which beats 14:50. Answer found.</td></tr>
+</table>
+</div>
+<p>The scan never asks "which direction is Ernakulam?". It only asks <i>"could I be on this train at this time?"</i> That's why going south to Kayamkulam first is found naturally. A railway <b>time–space diagram</b> shows it well:</p>
+
+<figure class="fig">
+<svg viewBox="0 0 860 360" role="img" aria-label="Time-space diagram: backtracking via Kayamkulam arrives 40 minutes earlier">
+  <g stroke="#e3e8ee"><line x1="100" y1="50" x2="800" y2="50"/><line x1="100" y1="230" x2="800" y2="230"/><line x1="100" y1="290" x2="800" y2="290"/></g>
+  <g stroke="#eef1f4"><line x1="200" y1="40" x2="200" y2="300"/><line x1="300" y1="40" x2="300" y2="300"/><line x1="400" y1="40" x2="400" y2="300"/><line x1="500" y1="40" x2="500" y2="300"/><line x1="600" y1="40" x2="600" y2="300"/><line x1="700" y1="40" x2="700" y2="300"/></g>
+  <g font-size="13" fill="#1c2430" text-anchor="end" font-weight="600"><text x="92" y="54">Ernakulam</text><text x="92" y="234">Chengannur</text><text x="92" y="294">Kayamkulam</text></g>
+  <g font-size="12" fill="#5d6b7a" text-anchor="middle"><text x="100" y="322">11:30</text><text x="200" y="322">12:00</text><text x="300" y="322">12:30</text><text x="400" y="322">13:00</text><text x="500" y="322">13:30</text><text x="600" y="322">14:00</text><text x="700" y="322">14:30</text><text x="800" y="322">15:00</text></g>
+  <text x="450" y="348" font-size="12" fill="#5d6b7a" text-anchor="middle">time →</text>
+  <line x1="100" y1="40" x2="100" y2="300" stroke="#a15c00" stroke-dasharray="4 4"/>
+  <text x="106" y="34" font-size="12" fill="#a15c00">you're ready 11:30</text>
+  <!-- direct -->
+  <line x1="256.7" y1="230" x2="766.7" y2="50" stroke="#8a97a6" stroke-width="3" stroke-linecap="round"/>
+  <text x="590" y="128" font-size="12.5" fill="#5d6b7a" transform="rotate(-19.4 590 128)">66308 direct, via Kottayam</text>
+  <!-- hop -->
+  <line x1="160" y1="230" x2="243.3" y2="290" stroke="#0b6e4f" stroke-width="3.5" stroke-linecap="round"/>
+  <line x1="243.3" y1="290" x2="356.7" y2="290" stroke="#0b6e4f" stroke-width="2.5" stroke-dasharray="3 5"/>
+  <line x1="356.7" y1="290" x2="633.3" y2="50" stroke="#0b6e4f" stroke-width="3.5" stroke-linecap="round"/>
+  <text x="300" y="282" font-size="12" fill="#0b6e4f" text-anchor="middle">wait 34 min</text>
+  <text x="150" y="268" font-size="12" fill="#0b6e4f" text-anchor="middle">66327 south</text>
+  <text x="366" y="262" font-size="12.5" fill="#0b6e4f" font-weight="700" transform="rotate(-40.9 366 262)">19577 express</text>
+  <g fill="#fff" stroke-width="2.2"><circle cx="160" cy="230" r="5" stroke="#0b6e4f"/><circle cx="633.3" cy="50" r="6" stroke="#0b6e4f"/><circle cx="256.7" cy="230" r="5" stroke="#8a97a6"/><circle cx="766.7" cy="50" r="6" stroke="#8a97a6"/></g>
+  <g font-size="12.5" font-weight="700"><text x="622" y="44" fill="#0b6e4f" text-anchor="end">14:10</text><text x="780" y="55" fill="#5d6b7a">14:50</text></g>
+  <line x1="633" y1="24" x2="767" y2="24" stroke="#1c2430" stroke-width="1.2"/><line x1="633" y1="19" x2="633" y2="29" stroke="#1c2430"/><line x1="767" y1="19" x2="767" y2="29" stroke="#1c2430"/>
+  <text x="700" y="16" font-size="12.5" font-weight="700" text-anchor="middle" fill="#1c2430">40 min earlier</text>
+</svg>
+<figcaption>Time runs left to right, places top to bottom (schematic). A train is a sloped line. The green route (66327 south, then the 19577 express via Alappuzha) goes the "wrong" way first, waits at Kayamkulam, and still reaches Ernakulam 40 minutes before the direct train.</figcaption>
+</figure>
+
+<h3>The two speed-ups that make it fast</h3>
+<div class="grid2">
+  <div class="card"><b>1 · Skip what you can't be on.</b> If we're not already on a train and have never reached the station it leaves from, no number of changes can use it. For a Kerala search that skips nearly every train in India.</div>
+  <div class="card"><b>2 · Stop when nothing can win (branch and bound).</b> Once a journey arrives at 14:10, a connection departing after 14:10 can't arrive earlier, so the scan stops instead of running to the end of the 4-day window.</div>
+</div>
+
+<h3>Autocomplete: a trie</h3>
+<figure class="fig">
+<svg viewBox="0 0 900 250" role="img" aria-label="Trie used for station autocomplete">
+  <g stroke="#8a97a6" stroke-width="1.5"><line x1="60" y1="125" x2="170" y2="60"/><line x1="60" y1="125" x2="170" y2="190"/><line x1="170" y1="60" x2="280" y2="60"/><line x1="280" y1="60" x2="390" y2="60"/><line x1="170" y1="190" x2="280" y2="190"/><line x1="280" y1="190" x2="390" y2="190"/>
+    <line x1="410" y1="60" x2="450" y2="60" stroke-dasharray="4 3"/><line x1="410" y1="190" x2="450" y2="190" stroke-dasharray="4 3"/></g>
+  <g font-size="15" font-weight="700" text-anchor="middle" fill="#1c2430">
+    <circle cx="60" cy="125" r="20" fill="#eceff3" stroke="#8a97a6"/><text x="60" y="130" font-size="12">root</text>
+    <circle cx="170" cy="60" r="18" fill="#fff" stroke="#1f5fa8"/><text x="170" y="65">e</text>
+    <circle cx="280" cy="60" r="18" fill="#fff" stroke="#1f5fa8"/><text x="280" y="65">r</text>
+    <circle cx="390" cy="60" r="18" fill="#e8f0fa" stroke="#1f5fa8"/><text x="390" y="65">n</text>
+    <circle cx="170" cy="190" r="18" fill="#fff" stroke="#1f5fa8"/><text x="170" y="195">k</text>
+    <circle cx="280" cy="190" r="18" fill="#fff" stroke="#1f5fa8"/><text x="280" y="195">o</text>
+    <circle cx="390" cy="190" r="18" fill="#e8f0fa" stroke="#1f5fa8"/><text x="390" y="195">t</text>
+  </g>
+  <g font-size="13" fill="#1c2430">
+    <rect x="450" y="34" width="420" height="52" rx="8" fill="#e8f0fa" stroke="#1f5fa8"/><text x="464" y="56" font-weight="700">stored at node "ern":</text><text x="464" y="76">Ernakulam Town · Ernakulam Jn</text>
+    <rect x="450" y="164" width="420" height="52" rx="8" fill="#e8f0fa" stroke="#1f5fa8"/><text x="464" y="186" font-weight="700">stored at node "kot":</text><text x="464" y="206">Kota Jn · Korattur · Kottayam · Kotturpuram …</text>
+  </g>
+  <text x="60" y="240" font-size="12" fill="#5d6b7a">Typing "ern" walks 3 nodes and reads the list stored there: O(length of query), whatever the number of stations.</text>
+</svg>
+<figcaption>Every word of every name is inserted (so "town" finds Ernakulam Town), plus the station code. Each node keeps up to 12 stations, busiest first, so results come back already ranked. The trade-off is a little extra memory for no ranking work at query time.</figcaption>
+</figure>
+
+<!-- ============ 7. DSA ============ -->
+<h2 id="dsa"><span class="n">7</span>DSA used, and where</h2>
+<div class="card" style="padding:6px 8px">
+<table>
+  <tr><th>Concept</th><th>Where</th><th>Why it's there</th><th>Cost</th></tr>
+  <tr><td><b>Connection Scan Algorithm</b></td><td><code>csa.search</code></td><td>Earliest arrival by one linear scan of time-sorted connections</td><td>O(n·K), pruned to ~97k of 570k</td></tr>
+  <tr><td><b>Sorting</b></td><td><code>connections.build</code></td><td>The order that makes a single scan correct</td><td>O(n log n), once per date</td></tr>
+  <tr><td><b>Binary search</b></td><td><code>first_after</code>, <code>baseline</code> (bisect)</td><td>Jump to the first train after your start time</td><td>O(log n)</td></tr>
+  <tr><td><b>Hash maps and sets</b></td><td>reach / fewer / on_board, by_code</td><td>Best arrival per station, "am I on this train?"</td><td>O(1) average</td></tr>
+  <tr><td><b>Dijkstra + min-heap</b></td><td><code>baseline.earliest_arrival</code></td><td>Independent check and the "before" in the benchmark; lazy deletion instead of decrease-key</td><td>O((V+E) log V)</td></tr>
+  <tr><td><b>Bellman-Ford-style rounds</b></td><td><code>baseline.search_by_rounds</code></td><td>Round k = journeys with exactly k trains</td><td>O(K·n)</td></tr>
+  <tr><td><b>Pareto optimality</b></td><td><code>csa.search</code>, <code>_dominant</code></td><td>"Fastest" vs "fewest changes": keep journeys no other beats on every count</td><td>O(m²), m ≤ 15</td></tr>
+  <tr><td><b>Branch and bound</b></td><td><code>csa.search</code> (bound, limit)</td><td>Stop once nothing later can arrive earlier</td><td>cuts most of the scan</td></tr>
+  <tr><td><b>Parent pointers</b></td><td><code>csa._rebuild</code></td><td>Recover the route after the search, like printing a BFS path</td><td>O(number of legs)</td></tr>
+  <tr><td><b>Trie with top-k per node</b></td><td><code>station_trie</code></td><td>Instant, pre-ranked autocomplete</td><td>O(length of query)</td></tr>
+  <tr><td><b>Adjacency lists + linked "next stop" array</b></td><td><code>departures_by_station</code></td><td>Graph form of the timetable for Dijkstra</td><td>O(n) to build</td></tr>
+  <tr><td><b>Struct of arrays</b></td><td><code>Connections</code></td><td>570k rows as parallel int lists: less memory, faster loop</td><td>—</td></tr>
+  <tr><td><b>Integer interning</b></td><td><code>gtfs_repository.load</code>, <code>postgres_repository.load</code></td><td>"CNGR" → 1234 so the search compares ints, not strings</td><td>—</td></tr>
+  <tr><td><b>LRU cache</b></td><td><code>PlannerService</code>, <code>dependencies</code></td><td>Reuse a day's sorted connections; one shared service</td><td>O(1) hit</td></tr>
+  <tr><td><b>Haversine formula</b></td><td><code>geo.distance_km</code></td><td>"Goes away from your destination", stations in the same town</td><td>O(1)</td></tr>
+</table>
+</div>
+
+<!-- ============ 8. BENCH ============ -->
+<h2 id="bench"><span class="n">8</span>Benchmark: the key feature, before and after</h2>
+<p>316 journeys on the all-India timetable (300 random pairs plus Chengannur → Ernakulam every hour), up to 6 trains, 10-minute change, on a laptop with Python 3.14. Run it with <code>uv run python scripts/benchmark.py</code>.</p>
+<figure class="fig">
+<svg viewBox="0 0 900 170" role="img" aria-label="Median search time: Dijkstra 182.5 ms, per-round connection scan 269.9 ms, single-pass connection scan 77.5 ms">
+  <g font-size="13" fill="#1c2430" text-anchor="end"><text x="190" y="38">Dijkstra over stations</text><text x="190" y="83">Connection scan, per round</text><text x="190" y="128" font-weight="700">Connection scan, single pass</text></g>
+  <line x1="200" y1="12" x2="200" y2="148" stroke="#8a97a6"/>
+  <path d="M200,20 h397.5 a4,4 0 0 1 4,4 v18 a4,4 0 0 1 -4,4 h-397.5 z" fill="#8a97a6"><title>Dijkstra over stations: median 182.5 ms, p95 323.1 ms</title></path>
+  <path d="M200,65 h589.8 a4,4 0 0 1 4,4 v18 a4,4 0 0 1 -4,4 h-589.8 z" fill="#8a97a6"><title>Connection scan, one pass per round: median 269.9 ms, p95 376.0 ms</title></path>
+  <path d="M200,110 h166.5 a4,4 0 0 1 4,4 v18 a4,4 0 0 1 -4,4 h-166.5 z" fill="#0b6e4f"><title>Connection scan, single pass with pruning: median 77.5 ms, p95 207.2 ms</title></path>
+  <g font-size="13" fill="#1c2430" font-variant-numeric="tabular-nums"><text x="610" y="38">182.5 ms</text><text x="802" y="83">269.9 ms</text><text x="379" y="128" font-weight="700">77.5 ms  (2.4× faster than Dijkstra)</text></g>
+  <text x="200" y="166" font-size="11.5" fill="#5d6b7a">median time per search, lower is better</text>
+</svg>
+</figure>
+<div class="card" style="padding:6px 8px">
+<table>
+  <tr><th>Method</th><th class="num">Median</th><th class="num">p95</th><th class="num">Connections examined</th></tr>
+  <tr><td>Dijkstra over stations (before)</td><td class="num">182.5 ms</td><td class="num">323.1 ms</td><td class="num">–</td></tr>
+  <tr><td>Connection scan, one pass per round</td><td class="num">269.9 ms</td><td class="num">376.0 ms</td><td class="num">1,834,270</td></tr>
+  <tr class="hit"><td><b>Connection scan, single pass (after)</b></td><td class="num"><b>77.5 ms</b></td><td class="num">207.2 ms</td><td class="num">97,076</td></tr>
+</table>
+</div>
+<p>All three return the same earliest arrival on all 316 journeys, so the speed-up costs no correctness. Building a date's connections takes about 0.4 s, which is why it's cached; a cached search in the browser takes about 15 ms.</p>
+
+<!-- ============ 9. DESIGN ============ -->
+<h2 id="design"><span class="n">9</span>System design ideas in the code</h2>
+<div class="grid2">
+  <div class="card"><b>Layered architecture (MVC + service + repository).</b> Each layer can change or be tested alone.</div>
+  <div class="card"><b>Dependency injection.</b> Controllers receive the service through <code>Depends()</code>; tests swap it with <code>dependency_overrides</code>.</div>
+  <div class="card"><b>Singleton.</b> One PlannerService per process holds the timetable, built on first use (<b>lazy loading</b>).</div>
+  <div class="card"><b>Caching.</b> An in-process LRU cache keeps recent dates' sorted connections. With several servers, a shared cache such as Redis would be the next step.</div>
+  <div class="card"><b>Stateless API.</b> No per-user state on the server, so it scales horizontally: more copies behind a load balancer.</div>
+  <div class="card"><b>Config from the environment.</b> <code>RAILHOP_DATABASE_URL</code> switches the data source to PostgreSQL, and <code>RAILHOP_DATA</code> moves the zip, without code changes (12-factor style). No password lives in git.</div>
+  <div class="card"><b>Validation at the edge.</b> FastAPI rejects malformed input (422) before any logic runs; the controller rejects unknown or identical stations.</div>
+  <div class="card"><b>Database for storage, memory for search.</b> PostgreSQL is the durable copy, read once at startup. A search touches up to 570,000 connections, which would be far too slow as SQL per request.</div>
+  <div class="card"><b>Atomic import (transactions).</b> The whole timetable is replaced inside one transaction, so a failed import leaves the old one in place, and readers never see a half-loaded state.</div>
+  <div class="card"><b>Schema migrations.</b> Alembic versions the schema, so the laptop, test and RDS databases reach the same shape with one command.</div>
+  <div class="card"><b>Connection pooling.</b> Connections are reused rather than opened per request; <code>pool_pre_ping</code> drops stale ones after an RDS failover.</div>
+</div>
+
+<!-- ============ 10. DATABASE ============ -->
+<h2 id="database"><span class="n">10</span>Database schema (PostgreSQL)</h2>
+<p>Eight tables in two groups. The <strong>timetable tables</strong> are the durable copy of the timetable: <code>scripts/import_timetable.py</code> fills them, and the app reads them once at startup through <code>repositories/postgres_repository.py</code>. The search itself still runs in memory, because one search touches up to 570,000 connections and asking the database for each would be far too slow. The <strong>user tables</strong> hold accounts, saved journeys and a log of searches.</p>
+<figure class="fig">
+<svg viewBox="0 0 1000 600" role="img" aria-label="Entity relationship diagram of the RailHop database">
+<g font-size="12.5" fill="#1c2430">
+<g><rect x="20" y="20" width="210" height="110" rx="6" fill="#e8f0fa" stroke="#1f5fa8"/><rect x="20" y="20" width="210" height="26" rx="6" fill="#1f5fa8"/><text x="125.0" y="38" text-anchor="middle" fill="#fff" font-weight="700">services</text>
+<text x="32" y="64" font-weight="700">id</text>
+<text x="218" y="64" text-anchor="end" fill="#5d6b7a" font-size="11.5">PK</text>
+<text x="32" y="82">mon … sun</text>
+<text x="218" y="82" text-anchor="end" fill="#5d6b7a" font-size="11.5">BOOLEAN ×7</text>
+<text x="32" y="100">start_date</text>
+<text x="218" y="100" text-anchor="end" fill="#5d6b7a" font-size="11.5">DATE</text>
+<text x="32" y="118">end_date</text>
+<text x="218" y="118" text-anchor="end" fill="#5d6b7a" font-size="11.5">DATE</text>
+</g>
+<g><rect x="290" y="20" width="220" height="110" rx="6" fill="#e8f0fa" stroke="#1f5fa8"/><rect x="290" y="20" width="220" height="26" rx="6" fill="#1f5fa8"/><text x="400.0" y="38" text-anchor="middle" fill="#fff" font-weight="700">trains</text>
+<text x="302" y="64" font-weight="700">id</text>
+<text x="498" y="64" text-anchor="end" fill="#5d6b7a" font-size="11.5">PK</text>
+<text x="302" y="82">number</text>
+<text x="498" y="82" text-anchor="end" fill="#5d6b7a" font-size="11.5">UNIQUE</text>
+<text x="302" y="100">name</text>
+<text x="498" y="100" text-anchor="end" fill="#5d6b7a" font-size="11.5">VARCHAR</text>
+<text x="302" y="118">service_id</text>
+<text x="498" y="118" text-anchor="end" fill="#5d6b7a" font-size="11.5">FK</text>
+</g>
+<g><rect x="570" y="20" width="230" height="128" rx="6" fill="#e8f0fa" stroke="#1f5fa8"/><rect x="570" y="20" width="230" height="26" rx="6" fill="#1f5fa8"/><text x="685.0" y="38" text-anchor="middle" fill="#fff" font-weight="700">stop_times</text>
+<text x="582" y="64" font-weight="700">train_id</text>
+<text x="788" y="64" text-anchor="end" fill="#5d6b7a" font-size="11.5">PK, FK</text>
+<text x="582" y="82" font-weight="700">stop_sequence</text>
+<text x="788" y="82" text-anchor="end" fill="#5d6b7a" font-size="11.5">PK</text>
+<text x="582" y="100">station_id</text>
+<text x="788" y="100" text-anchor="end" fill="#5d6b7a" font-size="11.5">FK</text>
+<text x="582" y="118">arrival_min</text>
+<text x="788" y="118" text-anchor="end" fill="#5d6b7a" font-size="11.5">INT</text>
+<text x="582" y="136">departure_min</text>
+<text x="788" y="136" text-anchor="end" fill="#5d6b7a" font-size="11.5">INT</text>
+</g>
+<g><rect x="840" y="20" width="150" height="128" rx="6" fill="#e8f0fa" stroke="#1f5fa8"/><rect x="840" y="20" width="150" height="26" rx="6" fill="#1f5fa8"/><text x="915.0" y="38" text-anchor="middle" fill="#fff" font-weight="700">feed_info</text>
+<text x="852" y="64" font-weight="700">id</text>
+<text x="978" y="64" text-anchor="end" fill="#5d6b7a" font-size="11.5">PK</text>
+<text x="852" y="82">version</text>
+<text x="852" y="100">valid_from / to</text>
+<text x="852" y="118">source_sha256</text>
+<text x="852" y="136">imported_at</text>
+</g>
+<g><rect x="570" y="230" width="230" height="110" rx="6" fill="#e8f0fa" stroke="#1f5fa8"/><rect x="570" y="230" width="230" height="26" rx="6" fill="#1f5fa8"/><text x="685.0" y="248" text-anchor="middle" fill="#fff" font-weight="700">stations</text>
+<text x="582" y="274" font-weight="700">id</text>
+<text x="788" y="274" text-anchor="end" fill="#5d6b7a" font-size="11.5">PK</text>
+<text x="582" y="292">code</text>
+<text x="788" y="292" text-anchor="end" fill="#5d6b7a" font-size="11.5">UNIQUE</text>
+<text x="582" y="310">name</text>
+<text x="788" y="310" text-anchor="end" fill="#5d6b7a" font-size="11.5">VARCHAR</text>
+<text x="582" y="328">lat, lon</text>
+<text x="788" y="328" text-anchor="end" fill="#5d6b7a" font-size="11.5">FLOAT</text>
+</g>
+<g><rect x="20" y="400" width="220" height="128" rx="6" fill="#e3f2ec" stroke="#0b6e4f"/><rect x="20" y="400" width="220" height="26" rx="6" fill="#0b6e4f"/><text x="130.0" y="418" text-anchor="middle" fill="#fff" font-weight="700">users</text>
+<text x="32" y="444" font-weight="700">id</text>
+<text x="228" y="444" text-anchor="end" fill="#5d6b7a" font-size="11.5">PK</text>
+<text x="32" y="462">email</text>
+<text x="228" y="462" text-anchor="end" fill="#5d6b7a" font-size="11.5">UNIQUE (lower)</text>
+<text x="32" y="480">name</text>
+<text x="228" y="480" text-anchor="end" fill="#5d6b7a" font-size="11.5">VARCHAR</text>
+<text x="32" y="498">password_hash</text>
+<text x="228" y="498" text-anchor="end" fill="#5d6b7a" font-size="11.5">VARCHAR</text>
+<text x="32" y="516">created_at</text>
+<text x="228" y="516" text-anchor="end" fill="#5d6b7a" font-size="11.5">TIMESTAMPTZ</text>
+</g>
+<g><rect x="290" y="400" width="230" height="146" rx="6" fill="#e3f2ec" stroke="#0b6e4f"/><rect x="290" y="400" width="230" height="26" rx="6" fill="#0b6e4f"/><text x="405.0" y="418" text-anchor="middle" fill="#fff" font-weight="700">saved_trips</text>
+<text x="302" y="444" font-weight="700">id</text>
+<text x="508" y="444" text-anchor="end" fill="#5d6b7a" font-size="11.5">PK</text>
+<text x="302" y="462">user_id</text>
+<text x="508" y="462" text-anchor="end" fill="#5d6b7a" font-size="11.5">FK</text>
+<text x="302" y="480">origin_id</text>
+<text x="508" y="480" text-anchor="end" fill="#5d6b7a" font-size="11.5">FK</text>
+<text x="302" y="498">target_id</text>
+<text x="508" y="498" text-anchor="end" fill="#5d6b7a" font-size="11.5">FK</text>
+<text x="302" y="516">depart_after_min</text>
+<text x="508" y="516" text-anchor="end" fill="#5d6b7a" font-size="11.5">SMALLINT</text>
+<text x="302" y="534">label</text>
+<text x="508" y="534" text-anchor="end" fill="#5d6b7a" font-size="11.5">VARCHAR</text>
+</g>
+<g><rect x="570" y="400" width="230" height="146" rx="6" fill="#e3f2ec" stroke="#0b6e4f"/><rect x="570" y="400" width="230" height="26" rx="6" fill="#0b6e4f"/><text x="685.0" y="418" text-anchor="middle" fill="#fff" font-weight="700">search_log</text>
+<text x="582" y="444" font-weight="700">id</text>
+<text x="788" y="444" text-anchor="end" fill="#5d6b7a" font-size="11.5">PK</text>
+<text x="582" y="462">user_id</text>
+<text x="788" y="462" text-anchor="end" fill="#5d6b7a" font-size="11.5">FK, nullable</text>
+<text x="582" y="480">origin_id, target_id</text>
+<text x="788" y="480" text-anchor="end" fill="#5d6b7a" font-size="11.5">FK</text>
+<text x="582" y="498">travel_date</text>
+<text x="788" y="498" text-anchor="end" fill="#5d6b7a" font-size="11.5">DATE</text>
+<text x="582" y="516">results</text>
+<text x="788" y="516" text-anchor="end" fill="#5d6b7a" font-size="11.5">SMALLINT</text>
+<text x="582" y="534">duration_ms</text>
+<text x="788" y="534" text-anchor="end" fill="#5d6b7a" font-size="11.5">FLOAT</text>
+</g>
+</g><g stroke="#1c2430" stroke-width="1.4" fill="none">
+<line x1="230" y1="70" x2="290" y2="70"/>
+<line x1="510" y1="70" x2="570" y2="70"/>
+<line x1="685" y1="150" x2="685" y2="230"/>
+<line x1="240" y1="450" x2="290" y2="450"/>
+<polyline points="405,400 405,290 570,290"/>
+<line x1="685" y1="400" x2="685" y2="342"/>
+<polyline points="685,548 685,575 130,575 130,530" stroke-dasharray="5 4"/>
+</g><g font-size="11.5" fill="#5d6b7a">
+<text x="236" y="64">1</text><text x="278" y="64">*</text>
+<text x="516" y="64">1</text><text x="558" y="64">*</text>
+<text x="692" y="166">*</text><text x="692" y="224">1</text>
+<text x="246" y="444">1</text><text x="278" y="444">*</text>
+<text x="412" y="392">*</text><text x="556" y="284">1</text><text x="420" y="282">origin, target</text>
+<text x="692" y="394">*</text><text x="692" y="358">1</text>
+<text x="300" y="570">user_id (ON DELETE SET NULL)</text>
+<text x="840" y="200" fill="#1f5fa8" font-weight="700">Timetable tables</text><text x="840" y="216">filled by the importer,</text><text x="840" y="232">read once at startup</text>
+<text x="840" y="420" fill="#0b6e4f" font-weight="700">User tables</text><text x="840" y="436">written by people</text><text x="840" y="452">using the app</text>
+</g></svg>
+
+<figcaption>Blue = timetable, green = users. <code>1</code> and <code>*</code> mark one-to-many relationships. The dashed line is optional: a search can be anonymous, and if an account is deleted its searches stay with <code>user_id</code> set to NULL. Full SQL: <code>docs/schema.sql</code>, generated from the Alembic migration.</figcaption>
+</figure>
+<div class="card">
+<table>
+<tr><th>Decision</th><th>Why</th></tr>
+<tr><td>Times stored as minutes (<code>INT</code>), not <code>TIME</code></td><td>A train that left yesterday reaches its next station at 25:10. <code>TIME</code> stops at 23:59.</td></tr>
+<tr><td><code>stop_times</code> primary key is <code>(train_id, stop_sequence)</code></td><td>A train is at each position of its route once. The key is also the order the loader reads in.</td></tr>
+<tr><td>Index on <code>stop_times.station_id</code></td><td>"Which trains stop at Kayamkulam?" reads a few rows instead of scanning 196,000.</td></tr>
+<tr><td>Unique index on <code>lower(email)</code></td><td><code>Akhil@x.com</code> and <code>akhil@x.com</code> cannot be two accounts.</td></tr>
+<tr><td>Check constraints</td><td>Departure not before arrival, start date not after end date, origin not equal to destination. On the first import the date check caught a real error in the data: a Kumbh special running "from 2099 to 2027".</td></tr>
+<tr><td>Re-import upserts stations by <code>code</code></td><td>Station ids never change, so saved trips stay valid after a timetable update. Trains and stop times are simply replaced.</td></tr>
+<tr><td>Whole import in one transaction</td><td>If anything fails, the old timetable stays in place untouched. A test checks this.</td></tr>
+<tr><td>Four bulk reads at startup</td><td>Not one query per train (the "N+1" problem): 4 round trips instead of about 10,000. Loading takes 0.30 s, slightly faster than the zip.</td></tr>
+<tr><td>Alembic migrations</td><td>The laptop, test and RDS databases all reach the same shape with <code>alembic upgrade head</code>.</td></tr>
+</table>
+</div>
+
+<footer>RailHop · data: unofficial Indian Railways GTFS by P. Radha Krishna (github.com/Neo2308/indianrailways-gtfs), Mobility Database mdb-2867, version 2026-05-30. Algorithm: Dibbelt, Pajor, Strasser and Wagner, "Intriguingly Simple and Fast Transit Routing", SEA 2013.</footer>
+</main>
+</body>
+</html>

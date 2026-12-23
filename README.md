@@ -17,6 +17,26 @@ uv run uvicorn railhop.main:app --port 8765
 
 Open http://localhost:8765. Tests: `uv run pytest`. Benchmark: `uv run python scripts/benchmark.py`.
 
+### With PostgreSQL
+
+The quick start above reads the zip file directly. To use the database instead (this is how
+it runs on AWS, with RDS):
+
+```sh
+docker compose up -d                                   # local Postgres 16
+export RAILHOP_DATABASE_URL=postgresql+psycopg://railhop:railhop@localhost:5432/railhop
+uv run alembic upgrade head                            # create the tables
+uv run python scripts/import_timetable.py              # load the timetable, about 4 s
+uv run uvicorn railhop.main:app --port 8765
+```
+
+With `RAILHOP_DATABASE_URL` set, the app loads the timetable from Postgres at startup
+(0.3 s). The search still runs in memory. The schema has eight tables: stations, services,
+trains, stop_times and feed_info for the timetable, and users, saved_trips and search_log for
+accounts. The diagram is in `docs/overview.html` and the SQL in `docs/schema.sql`. The
+database tests (`tests/test_database.py`) use a separate `railhop_test` database and skip if
+Postgres is not running.
+
 ## How it works
 
 The code follows an MVC layout, with a service layer and a repository between the
@@ -32,10 +52,12 @@ railhop/
   services/                business logic: run searches, choose and rank options
   algorithms/              the DSA: connection scan, Dijkstra baseline, trie, geometry
   models/                  M: Station, Trip, Connections, Journey
-  repositories/            loads the timetable from the GTFS file
+  repositories/            loads the timetable from the GTFS file or from PostgreSQL
+  db/                      database tables (SQLAlchemy) and the connection pool
+migrations/                Alembic schema migrations
 web/index.html             the page: autocomplete, journey cards, route map
 tests/                     algorithm, service and API tests
-scripts/                   fetch_data.py, benchmark.py
+scripts/                   fetch_data.py, import_timetable.py, benchmark.py
 ```
 
 A request flows: controller -> service -> algorithms over models -> view -> JSON -> page.
@@ -53,7 +75,7 @@ A request flows: controller -> service -> algorithms over models -> view -> JSON
 
 ## Benchmark
 
-All-India timetable, 570,025 connections for one day, 316 journeys (300 random pairs plus
+All-India timetable, 570,025 connections in the 4-day search window (about 142,000 a day), 316 journeys (300 random pairs plus
 Chengannur to Ernakulam every hour), Apple Silicon laptop, Python 3.14:
 
 | Method | Median | p95 | Connections examined |
@@ -69,7 +91,7 @@ All three give the same earliest arrival on all 316 journeys.
 The timetable is the unofficial **Indian Railways GTFS feed** by P. Radha Krishna
 (https://github.com/Neo2308/indianrailways-gtfs), copied by the Mobility Database as
 `mdb-2867` (https://mobilitydatabase.org/feeds/gtfs/mdb-2867). The version used is
-2026-05-30 (SHA-256 `466811f9…de04c`): 8,565 stations and 10,067 passenger trains,
+2026-05-30 (SHA-256 `466811f9…de04c`): 8,565 stations and 10,066 passenger trains,
 with running days. The data is not committed to this repository.
 
 **Licence:** the feed states no licence. Using it for study and research is fine, and it is

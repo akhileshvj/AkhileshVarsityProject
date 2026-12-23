@@ -52,12 +52,16 @@ def load(path: str) -> Feed:
             index[r["stop_id"]] = len(stations)
             stations.append(Station(r["stop_id"], _title(r["stop_name"]), float(r["stop_lat"]), float(r["stop_lon"])))
 
+        # A running pattern whose start date is after its end date can never run (the feed
+        # has one: a Kumbh special from 2099 to 2027). The database rejects such rows with a
+        # check constraint, so we drop them here and both data sources stay identical.
         services = {
             r["service_id"]: Service(
                 tuple(r[d] == "1" for d in ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")),
                 _day(r["start_date"]), _day(r["end_date"]),
             )
             for r in rows("calendar.txt")
+            if r["start_date"] <= r["end_date"]  # YYYYMMDD strings sort like dates
         }
         routes = {r["route_id"]: (r["route_short_name"], r["route_long_name"].strip()) for r in rows("routes.txt")}
 
